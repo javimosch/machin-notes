@@ -38,8 +38,8 @@ jobs:
       - name: Build binary
         run: |
           mkdir -p dist
-          machin encode src/data.src src/notes.src src/cmds.src > notes.mfl
-          machin build notes.mfl -o "dist/machin-notes-linux-${{ matrix.arch }}" --static
+          ./build.sh
+          cp build/machin-notes "dist/machin-notes-linux-${{ matrix.arch }}"
           file "dist/machin-notes-linux-${{ matrix.arch }}"
 
       - name: Smoke test
