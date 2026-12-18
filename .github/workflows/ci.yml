@@ -19,7 +19,9 @@ jobs:
           sudo mv /tmp/machin /usr/local/bin/machin
 
       - name: Typecheck
-        run: machin check src/data.src src/notes.src src/cmds.src
+        run: |
+          python3 gen_page.py
+          machin check framework/machweb.src src/data.src src/notes.src src/cmds.src src/ui.src src/gen_page.src
 
       - name: Build
         run: ./build.sh
