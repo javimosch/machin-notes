@@ -37,7 +37,17 @@ machin-notes import ~/notes-md        # …and back (upserts by frontmatter id)
 machin-notes guide                    # the full embedded mental model (JSON)
 machin-notes help-json                # machine-readable command catalog
 machin-notes feedback "<message>"     # best-effort relay feedback
+machin-notes ui [--port N] [--no-open]  # local web UI in your browser
 ```
+
+## The web UI
+
+`machin-notes ui` serves a single-page UI on **127.0.0.1 only** (default port
+17631) and opens your browser: sidebar with search, editor with markdown
+preview, ctrl+s saves. It is a second client of the same store — the JSON
+endpoints under `/api/notes` mirror the CLI verbs exactly, so agents can drive
+the same HTTP surface the page uses. Foreground process, Ctrl-C stops it.
+`/guide` and `/llms.txt` are served too (cli-guide-spec).
 
 A note is `{id, title, body, tags, created, updated}` — body is plain
 text/markdown, tags one comma-separated string. Ids are opaque strings and are
@@ -61,8 +71,9 @@ cd machin-notes && ./build.sh         # → build/machin-notes (~7 MB static)
 
 ## What this is not (yet)
 
-- No desktop GUI — the CLI is the product today. A machin-desktop window over
-  the same store is the planned follow-up, same as Tasks/Chat.
+- No native desktop window yet — the embedded web UI (`machin-notes ui`) is
+  the fast interface today; a machin-desktop app over the same store is the
+  planned follow-up for the non-technical audience, same as Tasks/Chat.
 - No full-text index — search is client-side substring, fine at notes scale.
 - No rich text or embedded media — markdown and links.
 

@@ -1,0 +1,127 @@
+// ui.src — `machin-notes ui`: a local web UI embedded in the same binary.
+// Foreground server on 127.0.0.1 (loopback only — never all interfaces),
+// JSON endpoints mirroring the CLI verbs 1:1, single embedded page.
+// The UI is a second client of the same store logic; it can do nothing
+// the CLI cannot.
+
+func api_note_json(n) { return note_json(n) }
+
+func api_list(req) {
+    q := query(req, "search")
+    tag := query(req, "tag")
+    ns := store_list()
+    out := "["
+    first := true
+    count := 0
+    i := 0
+    while i < len(ns) {
+        n := ns[i]
+        ok := true
+        if q != "" && note_matches(n, q) == false { ok = false }
+        if tag != "" && contains(n.tags, tag) == false { ok = false }
+        if ok {
+            if first == false { out = out + "," }
+            first = false
+            out = out + note_brief_json(n)
+            count = count + 1
+        }
+        i = i + 1
+    }
+    return ok_json("{\"ok\":true,\"backend\":" + json(store_backend()) +
+        ",\"count\":" + str(count) + ",\"notes\":" + out + "]}")
+}
+
+func api_get_note(req) {
+    id := param(route_path(req), "/api/notes/")
+    ns := store_list()
+    found, idx := store_find(ns, id)
+    if found == false { return not_found() }
+    return ok_json("{\"ok\":true,\"note\":" + note_json(ns[idx]) + "}")
+}
+
+func api_create(req) {
+    title := jstr(req.body, ".title")
+    if title == "" { return bad_request("title required") }
+    body := jstr(req.body, ".body")
+    tags := jstr(req.body, ".tags")
+    id := store_create(title, body, tags)
+    if id == "" { return response("500", "application/json", "{\"ok\":false,\"error\":\"create failed\"}") }
+    now := now_ms()
+    return created("{\"ok\":true,\"note\":" + note_json(Note{id: id, title: title, body: body, tags: tags, created: now, updated: now}) + "}")
+}
+
+func api_update(req) {
+    id := param(route_path(req), "/api/notes/")
+    ns := store_list()
+    found, idx := store_find(ns, id)
+    if found == false { return not_found() }
+    n := ns[idx]
+    nt := jstr(req.body, ".title")
+    nb := jstr(req.body, ".body")
+    ng := jstr(req.body, ".tags")
+    if nt == "" { nt = n.title }
+    if ng == "" { ng = n.tags }
+    // body may legitimately be emptied: presence of the key matters, so
+    // treat absent and empty the same only when the key is missing entirely
+    if contains(req.body, "\"body\"") == false { nb = n.body }
+    store_update(n.id, nt, nb, ng)
+    return ok_json("{\"ok\":true,\"note\":" + note_json(Note{id: n.id, title: nt, body: nb, tags: ng, created: n.created, updated: now_ms()}) + "}")
+}
+
+func api_delete(req) {
+    id := param(route_path(req), "/api/notes/")
+    ns := store_list()
+    found, idx := store_find(ns, id)
+    if found == false { return not_found() }
+    store_delete(id)
+    return ok_json("{\"ok\":true,\"deleted\":" + json(id) + "}")
+}
+
+// route_path strips the query string: req.path carries it, and exact
+// route matches must not see it.
+func route_path(req) {
+    p := req.path
+    i := index(p, "?")
+    if i >= 0 { return substr(p, 0, i) }
+    return p
+}
+
+func ui_handle(req) {
+    rp := route_path(req)
+    if rp == "/" || rp == "/index.html" { return ok_html(page_html()) }
+    if rp == "/llms.txt" {
+        return ok_text("machin-notes ui — local web UI over the notes store.\nEverything here is a CLI command: run `machin-notes guide` for the full mental model, `machin-notes help-json` for the catalog.\nAPI: GET/POST /api/notes, GET/PUT/DELETE /api/notes/<id>, GET /api/backend — same shapes as the CLI JSON.\n")
+    }
+    if rp == "/guide" { return ok_json("{\"ok\":true,\"version\":" + json(VERSION) + ",\"guide\":" + guide_json() + "}") }
+    if rp == "/api/backend" {
+        return ok_json("{\"ok\":true,\"backend\":" + json(store_backend()) + ",\"version\":" + json(VERSION) + "}")
+    }
+    if rp == "/api/notes" && req.method == "GET" { return api_list(req) }
+    if rp == "/api/notes" && req.method == "POST" { return api_create(req) }
+    if has_prefix(rp, "/api/notes/") {
+        if req.method == "GET" { return api_get_note(req) }
+        if req.method == "PUT" { return api_update(req) }
+        if req.method == "DELETE" { return api_delete(req) }
+    }
+    return not_found()
+}
+
+func cmd_ui(a) {
+    port := 17631
+    no_open := false
+    i := 2
+    while i < len(a) {
+        if a[i] == "--port" && i + 1 < len(a) { i = i + 1  port = parse_int(a[i]) }
+        if a[i] == "--no-open" { no_open = true }
+        i = i + 1
+    }
+    // resolve the backend once, single-threaded, before any goroutine
+    // serves a request — after this g_backend is read-only everywhere.
+    probe()
+    url := "http://127.0.0.1:" + str(port)
+    eprintln("machin-notes ui: " + url + " (backend: " + backend_name() + ", Ctrl-C to stop)")
+    if no_open == false {
+        system("xdg-open " + url + " >/dev/null 2>&1 &")
+    }
+    serve_on_quiet("127.0.0.1", port, ui_handle)
+}

@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>machin-notes</title>
+<style>
+:root {
+  --bg: #f4f1ea;
+  --panel: #fbf9f4;
+  --ink: #1c1a16;
+  --muted: #6d675c;
+  --line: #ddd6c8;
+  --accent: #2f5d3a;
+  --accent-ink: #fff;
+  --danger: #a33b2e;
+  --mono: "SFMono-Regular", ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--bg); color: var(--ink);
+  font: 15px/1.55 -apple-system, "Segoe UI", Inter, Roboto, sans-serif;
+  display: flex; flex-direction: column; height: 100vh; overflow: hidden;
+}
+header {
+  display: flex; align-items: baseline; gap: 12px;
+  padding: 10px 18px; border-bottom: 1px solid var(--line); background: var(--panel);
+}
+header h1 { font-size: 17px; margin: 0; letter-spacing: .02em; }
+header h1 .m { font-family: var(--mono); color: var(--accent); }
+header .backend { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+header .spacer { flex: 1; }
+button {
+  font: inherit; border: 1px solid var(--line); background: var(--panel);
+  color: var(--ink); border-radius: 6px; padding: 5px 12px; cursor: pointer;
+}
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+button.danger { color: var(--danger); }
+main { display: flex; flex: 1; min-height: 0; }
+#sidebar {
+  width: 290px; min-width: 290px; border-right: 1px solid var(--line);
+  background: var(--panel); display: flex; flex-direction: column;
+}
+#search {
+  margin: 10px; padding: 7px 10px; font: inherit; width: calc(100% - 20px);
+  border: 1px solid var(--line); border-radius: 6px; background: #fff;
+}
+#list { flex: 1; overflow-y: auto; }
+.note-item {
+  padding: 9px 14px; border-bottom: 1px solid var(--line); cursor: pointer;
+}
+.note-item:hover { background: #f0ebdf; }
+.note-item.active { background: #e9e2d2; border-left: 3px solid var(--accent); padding-left: 11px; }
+.note-item .t { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.note-item .meta { font-family: var(--mono); font-size: 10.5px; color: var(--muted); margin-top: 2px; }
+#empty-list { padding: 24px 16px; color: var(--muted); font-size: 13px; text-align: center; }
+#editor { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+#editor-empty {
+  flex: 1; display: flex; align-items: center; justify-content: center;
+  color: var(--muted); font-size: 14px; text-align: center; padding: 20px;
+}
+#editor-form { display: none; flex: 1; flex-direction: column; min-height: 0; }
+#editor-form.visible { display: flex; }
+#title-row { display: flex; gap: 8px; padding: 12px 18px 4px; align-items: center; }
+#title {
+  flex: 1; font: 600 18px/1.3 inherit; border: none; background: transparent;
+  border-bottom: 1px solid transparent; padding: 4px 2px; min-width: 0;
+}
+#title:focus { outline: none; border-bottom-color: var(--accent); }
+#tags-row { display: flex; gap: 8px; padding: 0 18px 8px; align-items: center; }
+#tags {
+  flex: 1; font-family: var(--mono); font-size: 12px; border: none;
+  background: transparent; color: var(--muted); padding: 2px;
+}
+#tags:focus { outline: none; color: var(--ink); }
+#toolbar { display: flex; gap: 8px; padding: 0 18px 8px; align-items: center; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+#toolbar .status { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-left: auto; }
+#body-wrap { flex: 1; min-height: 0; display: flex; }
+#body {
+  flex: 1; resize: none; border: none; padding: 16px 18px; font: 14px/1.6 var(--mono);
+  background: transparent; color: var(--ink);
+}
+#body:focus { outline: none; }
+#preview {
+  flex: 1; overflow-y: auto; padding: 16px 22px; display: none; line-height: 1.65;
+}
+#preview h1, #preview h2, #preview h3 { line-height: 1.25; margin: .9em 0 .4em; }
+#preview h1 { font-size: 22px; } #preview h2 { font-size: 18px; } #preview h3 { font-size: 16px; }
+#preview code { font-family: var(--mono); font-size: 13px; background: #ece5d5; padding: 1px 5px; border-radius: 4px; }
+#preview pre { background: #ece5d5; padding: 10px 14px; border-radius: 6px; overflow-x: auto; }
+#preview pre code { background: none; padding: 0; }
+#preview ul, #preview ol { padding-left: 22px; }
+#preview a { color: var(--accent); }
+#preview blockquote { border-left: 3px solid var(--line); margin-left: 0; padding-left: 14px; color: var(--muted); }
+@media (max-width: 720px) {
+  #sidebar { width: 100%; min-width: 0; position: absolute; z-index: 2; height: 100%; }
+  #sidebar.hidden-mobile { display: none; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1><span class="m">machin</span>-notes</h1>
+  <span class="backend" id="backend-tag"></span>
+  <span class="spacer"></span>
+  <button id="btn-new" class="primary">+ new note</button>
+</header>
+<main>
+  <div id="sidebar">
+    <input id="search" placeholder="search notes…" autocomplete="off">
+    <div id="list"></div>
+  </div>
+  <div id="editor">
+    <div id="editor-empty">select a note, or create one —<br>everything here is also <code style="font-family:var(--mono)">machin-notes</code> CLI data</div>
+    <div id="editor-form">
+      <div id="title-row"><input id="title" placeholder="title" autocomplete="off"></div>
+      <div id="tags-row"><input id="tags" placeholder="tags, comma separated" autocomplete="off"></div>
+      <div id="toolbar">
+        <button id="btn-save" class="primary">save</button>
+        <button id="btn-preview">preview</button>
+        <button id="btn-delete" class="danger">delete</button>
+        <span class="status" id="status"></span>
+      </div>
+      <div id="body-wrap">
+        <textarea id="body" placeholder="write markdown or plain text…" spellcheck="false"></textarea>
+        <div id="preview"></div>
+      </div>
+    </div>
+  </div>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+let notes = [];
+let currentId = null;
+let dirty = false;
+let searching = "";
+
+function esc(s) {
+  return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+}
+function md(src) {
+  const lines = src.split("\n");
+  let out = "", inCode = false, inList = false, para = [];
+  function flushPara() {
+    if (para.length) { out += "<p>" + inline(para.join(" ")) + "</p>"; para = []; }
+  }
+  function inline(t) {
+    t = esc(t);
+    t = t.replace(/`([^`]+)`/g, "<code>$1</code>");
+    t = t.replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
+    t = t.replace(/\*([^*]+)\*/g, "<i>$1</i>");
+    t = t.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+    return t;
+  }
+  for (const line of lines) {
+    if (line.trim().startsWith("```")) {
+      if (inCode) { out += "</code></pre>"; inCode = false; }
+      else { flushPara(); out += "<pre><code>"; inCode = true; }
+      continue;
+    }
+    if (inCode) { out += esc(line) + "\n"; continue; }
+    const h = line.match(/^(#{1,3})\s+(.*)/);
+    if (h) { flushPara(); const lvl = h[1].length; out += "<h" + lvl + ">" + inline(h[2]) + "</h" + lvl + ">"; continue; }
+    const li = line.match(/^\s*[-*]\s+(.*)/);
+    if (li) {
+      flushPara();
+      if (!inList) { out += "<ul>"; inList = true; }
+      out += "<li>" + inline(li[1]) + "</li>";
+      continue;
+    }
+    if (inList) { out += "</ul>"; inList = false; }
+    const bq = line.match(/^>\s?(.*)/);
+    if (bq) { flushPara(); out += "<blockquote>" + inline(bq[1]) + "</blockquote>"; continue; }
+    if (line.trim() === "") { flushPara(); continue; }
+    para.push(line);
+  }
+  flushPara();
+  if (inList) out += "</ul>";
+  if (inCode) out += "</code></pre>";
+  return out;
+}
+
+async function api(method, path, body) {
+  const res = await fetch(path, {
+    method,
+    headers: body ? {"Content-Type": "application/json"} : undefined,
+    body: body ? JSON.stringify(body) : undefined
+  });
+  return res.json();
+}
+
+function fmtTime(ms) {
+  const d = new Date(ms);
+  return d.toISOString().slice(0, 10);
+}
+
+async function refreshList() {
+  const data = await api("GET", "/api/notes" + (searching ? "?search=" + encodeURIComponent(searching) : ""));
+  notes = data.notes || [];
+  const list = $("list");
+  if (!notes.length) {
+    list.innerHTML = '<div id="empty-list">' + (searching ? "nothing matches" : "no notes yet — write one") + "</div>";
+    return;
+  }
+  list.innerHTML = notes.map(n =>
+    '<div class="note-item' + (n.id === currentId ? " active" : "") + '" data-id="' + esc(n.id) + '">' +
+    '<div class="t">' + esc(n.title) + "</div>" +
+    '<div class="meta">' + fmtTime(n.updated) + (n.tags ? " · " + esc(n.tags) : "") + " · " + n.chars + "ch</div>" +
+    "</div>"
+  ).join("");
+  for (const el of list.querySelectorAll(".note-item")) {
+    el.onclick = () => openNote(el.dataset.id);
+  }
+}
+
+async function openNote(id) {
+  if (dirty && !confirm("unsaved changes — discard?")) return;
+  const data = await api("GET", "/api/notes/" + encodeURIComponent(id));
+  if (!data.ok) return;
+  const n = data.note;
+  currentId = n.id;
+  dirty = false;
+  $("editor-empty").style.display = "none";
+  $("editor-form").classList.add("visible");
+  $("title").value = n.title;
+  $("tags").value = n.tags;
+  $("body").value = n.body;
+  setPreview(false);
+  setStatus("");
+  refreshList();
+}
+
+function setStatus(s) { $("status").textContent = s; }
+function markDirty() { dirty = true; setStatus("unsaved"); }
+
+async function save() {
+  if (!currentId) return;
+  const payload = { title: $("title").value, tags: $("tags").value, body: $("body").value };
+  if (!payload.title.trim()) { setStatus("title required"); return; }
+  const data = await api("PUT", "/api/notes/" + encodeURIComponent(currentId), payload);
+  if (data.ok) { dirty = false; setStatus("saved " + new Date().toLocaleTimeString()); refreshList(); }
+  else setStatus("save failed");
+}
+
+async function newNote() {
+  if (dirty && !confirm("unsaved changes — discard?")) return;
+  const data = await api("POST", "/api/notes", { title: "untitled", body: "", tags: "" });
+  if (data.ok) { dirty = false; await refreshList(); openNote(data.note.id); $("title").focus(); $("title").select(); }
+}
+
+async function del() {
+  if (!currentId) return;
+  if (!confirm("delete this note?")) return;
+  await api("DELETE", "/api/notes/" + encodeURIComponent(currentId));
+  currentId = null; dirty = false;
+  $("editor-form").classList.remove("visible");
+  $("editor-empty").style.display = "flex";
+  refreshList();
+}
+
+function setPreview(on) {
+  $("preview").style.display = on ? "block" : "none";
+  $("body").style.display = on ? "none" : "block";
+  $("btn-preview").textContent = on ? "edit" : "preview";
+  if (on) $("preview").innerHTML = md($("body").value);
+}
+
+let searchTimer = null;
+$("search").oninput = e => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => { searching = e.target.value.trim(); refreshList(); }, 200);
+};
+$("btn-new").onclick = newNote;
+$("btn-save").onclick = save;
+$("btn-delete").onclick = del;
+$("btn-preview").onclick = () => setPreview($("preview").style.display !== "block");
+$("body").oninput = markDirty;
+$("title").oninput = markDirty;
+$("tags").oninput = markDirty;
+document.addEventListener("keydown", e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); save(); }
+});
+window.addEventListener("beforeunload", e => { if (dirty) e.preventDefault(); });
+
+(async () => {
+  const b = await api("GET", "/api/backend");
+  $("backend-tag").textContent = "backend: " + b.backend + " · v" + b.version;
+  refreshList();
+})();
+</script>
+</body>
+</html>

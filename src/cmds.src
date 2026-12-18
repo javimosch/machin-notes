@@ -258,6 +258,7 @@ func print_help() {
     println("  machin-notes rm <id>")
     println("  machin-notes search <query> [--limit n]")
     println("  machin-notes export <dir> | import <dir>")
+    println("  machin-notes ui [--port N] [--no-open]   — local web UI in your browser")
     println("  machin-notes guide [--human]   — the full mental model, embedded")
     println("  machin-notes help-json         — machine-readable catalog")
     println("  machin-notes feedback \"<msg>\" [--kind bug|idea|praise|note]")
@@ -280,6 +281,7 @@ func main() {
         println("{\"ok\":true,\"version\":" + json(VERSION) + "}")
         exit(0)
     }
+    probe()
     if cmd == "list" { cmd_list(a) }
     if cmd == "new" { cmd_new(a) }
     if cmd == "show" { cmd_show(a) }
@@ -288,6 +290,7 @@ func main() {
     if cmd == "rm" { cmd_rm(a) }
     if cmd == "search" { cmd_search(a) }
     if cmd == "export" { cmd_export(a) }
+    if cmd == "ui" { cmd_ui(a) }
     if cmd == "import" { cmd_import(a) }
     emit_error(80, "invalid_arguments", "unknown command: " + cmd, false, "[\"machin-notes help\",\"machin-notes guide\"]")
 }

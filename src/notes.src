@@ -3,7 +3,7 @@
 // computer (local bkn, or SQLite fallback), markdown bodies, everything
 // scriptable. See `machin-notes guide`.
 
-var VERSION = "0.1.0"
+var VERSION = "0.2.0"
 
 // --- output helpers --------------------------------------------------------
 
@@ -95,13 +95,13 @@ func guide_json() {
     g = g + "\"concepts\":{"
     g = g + "\"bkn\":\"the machin-365 storage server; machin-notes reads $MACHIN_365_HOME/config.json for local_port/local_token, same as machin-tasks\","
     g = g + "\"tags\":\"one comma-separated string field — filter with list --tag or search\","
-    g = g + "\"export format\":\"one .md file per note, yaml-ish frontmatter (id/title/tags/created/updated) then the body; import reads the same shape back\""
+    g = g + "\"ui\":\"machin-notes ui serves a local web UI on 127.0.0.1 (loopback only) — a second client of the same store, JSON endpoints mirror the CLI verbs under /api/notes\",\"export format\":\"one .md file per note, yaml-ish frontmatter (id/title/tags/created/updated) then the body; import reads the same shape back\""
     g = g + "},"
     g = g + "\"commands\":{\"local\":["
     g = g + "\"machin-notes list [--tag x] [--limit n]\",\"machin-notes new <title> [--body s|--stdin] [--tags a,b]\","
     g = g + "\"machin-notes show <id> [--body-only]\",\"machin-notes set <id> [--title t] [--body s|--stdin] [--tags a,b]\","
     g = g + "\"machin-notes append <id> [--body s|--stdin]\",\"machin-notes rm <id>\",\"machin-notes search <query>\","
-    g = g + "\"machin-notes export <dir>\",\"machin-notes import <dir>\"],"
+    g = g + "\"machin-notes export <dir>\",\"machin-notes import <dir>\",\"machin-notes ui [--port N] [--no-open]\"],"
     g = g + "\"meta\":[\"machin-notes guide [--human|--text]\",\"machin-notes help-json\",\"machin-notes feedback \\\"<msg>\\\"\",\"machin-notes version\"]},"
     g = g + "\"examples\":["
     g = g + "{\"goal\":\"capture a note from another tool's output\",\"do\":[\"somecmd | machin-notes new 'deploy notes' --stdin --tags ops,deploy\"]},"
@@ -156,7 +156,7 @@ func cmd_help_json() {
         "\"append\":{\"args\":[\"id\"],\"flags\":[\"--body <s>\",\"--stdin\"],\"auth\":false}," +
         "\"rm\":{\"args\":[\"id\"],\"auth\":false}," +
         "\"search\":{\"args\":[\"query\"],\"flags\":[\"--limit <n>\"],\"auth\":false}," +
-        "\"export\":{\"args\":[\"dir\"],\"auth\":false}," +
+        "\"export\":{\"args\":[\"dir\"],\"auth\":false},\"ui\":{\"args\":[],\"flags\":[\"--port <n>\",\"--no-open\"],\"auth\":false}," +
         "\"import\":{\"args\":[\"dir\"],\"auth\":false}," +
         "\"guide\":{\"args\":[],\"flags\":[\"--human\"],\"auth\":false}," +
         "\"help-json\":{\"args\":[],\"auth\":false}," +

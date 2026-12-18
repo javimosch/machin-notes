@@ -30,6 +30,23 @@ echo hi | ./build/machin-notes new t --stdin
 Conformance: `cli-spec-conformance check ./build/machin-notes --specs output,guide`
 — currently 19/19.
 
+## The web UI
+
+`src/ui.src` + `web/page.html` (embedded at build time by `gen_page.py` →
+`src/gen_page.src`, gitignored-ish generated file). Endpoints mirror CLI verbs
+under `/api/notes`. Loopback only, foreground. Structural rules learned the
+hard way:
+
+- **Handlers must never reach probe()** — it writes globals, and machin's
+  race checker flags any global write reachable from a machweb handler.
+  probe() runs once in main()/cmd_ui before serve; after that the backend
+  globals are read-only.
+- **No cached sqlite handle** — each store op opens and closes its own handle
+  (machweb serves each request in its own goroutine; a shared handle is a
+  data race). Cost is nothing at notes scale.
+- **req.path carries the query string** — route matches must strip it
+  (route_path) or `?search=` breaks exact matches.
+
 ## Hard rules
 
 - stdout is a versioned JSON API. Additive changes only. Logs never go to stdout.
