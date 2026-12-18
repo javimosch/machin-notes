@@ -1,0 +1,44 @@
+name: ci
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install machin v0.152.0
+        run: |
+          curl -fsSL -o /tmp/machin \
+            "https://github.com/javimosch/machin/releases/download/v0.152.0/machin-v0.152.0-linux-amd64"
+          chmod +x /tmp/machin
+          sudo mv /tmp/machin /usr/local/bin/machin
+
+      - name: Typecheck
+        run: machin check src/data.src src/notes.src src/cmds.src
+
+      - name: Build
+        run: ./build.sh
+
+      - name: Smoke test the agent loop
+        run: |
+          set -euo pipefail
+          export MDK_NOTES_BACKEND=sqlite MDK_NOTES_DB=/tmp/smoke.db
+          rm -f /tmp/smoke.db
+          N=./build/machin-notes
+          echo "hello" | $N new "smoke" --stdin --tags ci | grep -q '"ok":true'
+          $N list | grep -q '"count":1'
+          ID=$($N list | python3 -c "import json,sys; print(json.load(sys.stdin)['notes'][0]['id'])")
+          $N append "$ID" --body "more" | grep -q '"ok":true'
+          $N search hello | grep -q '"count":1'
+          $N export /tmp/smoke-out | grep -q '"written":1'
+          $N rm "$ID" | grep -q '"ok":true'
+          $N guide | python3 -c "import json,sys; json.load(sys.stdin)"
+          $N help-json | python3 -c "import json,sys; json.load(sys.stdin)"
+          # typed error exit codes
+          $N show 999 >/dev/null 2>&1 && exit 1 || rc=$?; [ "${rc:-0}" = 92 ]
+          echo "smoke: ok"

@@ -1,0 +1,254 @@
+// data.src — notes live behind the same backend seam as machin-tasks.
+//
+// Primary: the suite-managed local bkn (HTTP store API). Endpoint resolves
+// from $MDK_NOTES_BKN_URL (+$MDK_NOTES_BKN_TOKEN), else
+// $MACHIN_365_HOME/config.json local_port/local_token, defaulting to
+// ~/.local/share/machin-365/config.json. Probed once per process via
+// /_health. Force either backend with $MDK_NOTES_BACKEND=bkn|sqlite.
+//
+// Fallback: SQLite at $MDK_NOTES_DB > $MACHIN_365_HOME/data/notes/notes.db >
+// ~/.local/share/mdk-notes/notes.db.
+//
+// Every write stamps _mtime (ms) — that is the field suite sync uses for
+// last-writer-wins. Deletes write a sync/tombstones record first (bkn mode)
+// so a delete propagates instead of resurrecting.
+//
+// Unlike the tasks GUI this is a one-shot CLI: no caching, no polling —
+// probe once, do the operation, exit.
+
+type Note struct { id string  title string  body string  tags string  created int  updated int }
+type BknCfg struct { local_port int  local_token string }
+
+var g_backend = 0        // 0 unknown, 1 bkn, 2 sqlite
+var g_bkn_url = ""
+var g_bkn_tok = ""
+var g_db = 0
+
+func jstr(j, path) {
+    v, e := json_get(j, path)
+    if e != "" { return "" }
+    return parse(v, "")
+}
+
+func jint(j, path) {
+    v, e := json_get(j, path)
+    if e != "" { return 0 }
+    return parse_int(trim(v))
+}
+
+func note_from_json(r) (n) {
+    n = Note{id: jstr(r, ".id"), title: jstr(r, ".title"),
+        body: jstr(r, ".body"), tags: jstr(r, ".tags"),
+        created: jint(r, ".created"), updated: jint(r, ".updated")}
+    return n
+}
+
+// --- backend selection -------------------------------------------------
+
+func bkn_endpoint() {
+    u := env("MDK_NOTES_BKN_URL")
+    if u != "" {
+        g_bkn_url = u
+        g_bkn_tok = env("MDK_NOTES_BKN_TOKEN")
+        return u
+    }
+    h := env("MACHIN_365_HOME")
+    if h == "" { h = env("HOME") + "/.local/share/machin-365" }
+    s := read_file(h + "/config.json")
+    if s == "" { return "" }
+    c := parse(s, BknCfg{})
+    if c.local_port == 0 || c.local_token == "" { return "" }
+    g_bkn_url = "http://127.0.0.1:" + str(c.local_port)
+    g_bkn_tok = c.local_token
+    return g_bkn_url
+}
+
+func probe() {
+    if g_backend != 0 { return }
+    forced := env("MDK_NOTES_BACKEND")
+    if forced == "sqlite" { g_backend = 2  return }
+    if forced == "bkn" { bkn_endpoint()  g_backend = 1  return }
+    u := bkn_endpoint()
+    if u == "" { g_backend = 2  return }
+    st, _, _ := http_get(u + "/_health")
+    if st == 200 { g_backend = 1 } else { g_backend = 2 }
+}
+
+func backend_name() {
+    if g_backend == 1 { return "bkn" }
+    return "sqlite"
+}
+
+// --- bkn http ------------------------------------------------------------
+
+func bkn_req(method, path, body) (resp) {
+    resp = ""
+    st, r, err := http_request(method, g_bkn_url + path,
+        []string{"Authorization: Bearer " + g_bkn_tok, "Content-Type: application/json"}, body)
+    if err != "" || (st != 200 && st != 201) { return resp }
+    return r
+}
+
+func bkn_list() (ns) {
+    ns = []Note{}
+    body := bkn_req("GET", "/v1/store/m365/notes?limit=2000", "")
+    if body == "" { return ns }
+    i := 0
+    while true {
+        r, e := json_get(body, ".records[" + str(i) + "]")
+        if e != "" { break }
+        ns = append(ns, note_from_json(r))
+        i = i + 1
+    }
+    return ns
+}
+
+func bkn_create(title, body, tags, now) (id) {
+    id = ""
+    payload := "{\"title\":" + json(title) + ",\"body\":" + json(body) +
+        ",\"tags\":" + json(tags) + ",\"created\":" + str(now) +
+        ",\"updated\":" + str(now) + ",\"_mtime\":" + str(now) + "}"
+    resp := bkn_req("POST", "/v1/store/m365/notes", payload)
+    return jstr(resp, ".record.id")
+}
+
+func bkn_update(id, title, body, tags, now) {
+    payload := "{\"title\":" + json(title) + ",\"body\":" + json(body) +
+        ",\"tags\":" + json(tags) + ",\"updated\":" + str(now) +
+        ",\"_mtime\":" + str(now) + "}"
+    bkn_req("PATCH", "/v1/store/m365/notes/" + id, payload)
+}
+
+func bkn_delete(id) {
+    now := now_ms()
+    bkn_req("POST", "/v1/store/sync/tombstones",
+        "{\"ref\":\"m365/notes\",\"id\":" + json(id) + ",\"_mtime\":" + str(now) + "}")
+    bkn_req("DELETE", "/v1/store/m365/notes/" + id, "")
+}
+
+// --- sqlite fallback ----------------------------------------------------
+
+func db_path() {
+    p := env("MDK_NOTES_DB")
+    if p != "" { return p }
+    h := env("MACHIN_365_HOME")
+    if h != "" { return h + "/data/notes/notes.db" }
+    return env("HOME") + "/.local/share/mdk-notes/notes.db"
+}
+
+func dir_of(p) {
+    i := len(p)
+    while i > 0 {
+        i = i - 1
+        if substr(p, i, i + 1) == "/" { return substr(p, 0, i) }
+    }
+    return "."
+}
+
+func db() {
+    if g_db != 0 { return g_db }
+    p := db_path()
+    system("mkdir -p '" + dir_of(p) + "'")
+    g_db = sqlite_open(p)
+    if g_db == 0 { return 0 }
+    sqlite_exec(g_db, "CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, updated INTEGER NOT NULL)")
+    sqlite_exec(g_db, "CREATE INDEX IF NOT EXISTS notes_updated ON notes(updated)")
+    return g_db
+}
+
+func sql_note_from_row(r) (n) {
+    n = Note{id: str(jint(r, ".id")), title: jstr(r, ".title"),
+        body: jstr(r, ".body"), tags: jstr(r, ".tags"),
+        created: jint(r, ".created"), updated: jint(r, ".updated")}
+    return n
+}
+
+func sql_list() (ns) {
+    ns = []Note{}
+    d := db()
+    if d == 0 { return ns }
+    rows := sqlite_query(d, "SELECT id, title, body, tags, created, updated FROM notes ORDER BY updated DESC")
+    if rows == "" || rows == "[]" { return ns }
+    i := 0
+    while true {
+        r, e := json_get(rows, "[" + str(i) + "]")
+        if e != "" { break }
+        ns = append(ns, sql_note_from_row(r))
+        i = i + 1
+    }
+    return ns
+}
+
+func sql_create(title, body, tags, now) (id) {
+    id = ""
+    d := db()
+    if d == 0 { return id }
+    sqlite_exec(d, "INSERT INTO notes (title, body, tags, created, updated) VALUES (?, ?, ?, ?, ?)",
+        []string{title, body, tags, str(now), str(now)})
+    rows := sqlite_query(d, "SELECT last_insert_rowid() AS id")
+    v, e := json_get(rows, "[0].id")
+    if e != "" { return id }
+    return str(parse_int(trim(v)))
+}
+
+func sql_update(id, title, body, tags, now) {
+    d := db()
+    if d == 0 { return }
+    sqlite_exec(d, "UPDATE notes SET title = ?, body = ?, tags = ?, updated = ? WHERE id = ?",
+        []string{title, body, tags, str(now), id})
+}
+
+func sql_delete(id) {
+    d := db()
+    if d == 0 { return }
+    sqlite_exec(d, "DELETE FROM notes WHERE id = ?", []string{id})
+}
+
+// --- public API (used by notes.src) --------------------------------------
+
+func store_backend() {
+    probe()
+    return backend_name()
+}
+
+func store_list() {
+    probe()
+    if g_backend == 1 { return bkn_list() }
+    return sql_list()
+}
+
+func store_create(title, body, tags) {
+    probe()
+    now := now_ms()
+    if g_backend == 1 { return bkn_create(title, body, tags, now) }
+    return sql_create(title, body, tags, now)
+}
+
+func store_update(id, title, body, tags) {
+    probe()
+    now := now_ms()
+    if g_backend == 1 {
+        bkn_update(id, title, body, tags, now)
+    } else {
+        sql_update(id, title, body, tags, now)
+    }
+}
+
+func store_delete(id) {
+    probe()
+    if g_backend == 1 {
+        bkn_delete(id)
+    } else {
+        sql_delete(id)
+    }
+}
+
+func store_find(ns, id) (found, idx) {
+    idx = -1
+    i := 0
+    while i < len(ns) {
+        if ns[i].id == id { idx = i  break }
+        i = i + 1
+    }
+    return idx >= 0, idx
+}

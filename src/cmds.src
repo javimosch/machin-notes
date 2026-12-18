@@ -1,0 +1,293 @@
+// cmds.src — CRUD command implementations + main dispatch.
+// Output contract: JSON on stdout, typed errors, semantic exit codes.
+
+func parse_flags(a, start) (positional, body, tags, title, tag, query_id, limit, use_stdin, body_only, text_mode) {
+    positional = ""
+    body = ""
+    tags = ""
+    title = ""
+    tag = ""
+    query_id = ""
+    limit = 0
+    use_stdin = false
+    body_only = false
+    text_mode = false
+    i := start
+    while i < len(a) {
+        arg := a[i]
+        if arg == "--body" && i + 1 < len(a) { i = i + 1  body = a[i] } else {
+        if arg == "--tags" && i + 1 < len(a) { i = i + 1  tags = a[i] } else {
+        if arg == "--title" && i + 1 < len(a) { i = i + 1  title = a[i] } else {
+        if arg == "--tag" && i + 1 < len(a) { i = i + 1  tag = a[i] } else {
+        if arg == "--limit" && i + 1 < len(a) { i = i + 1  limit = parse_int(a[i]) } else {
+        if arg == "--stdin" { use_stdin = true } else {
+        if arg == "--body-only" { body_only = true } else {
+        if arg == "--text" { text_mode = true } else {
+        if arg == "--json" || arg == "--no-interactive" || arg == "--yes" || arg == "-y" || arg == "--no-color" {} else {
+        if has_prefix(arg, "-") == false && positional == "" { positional = arg } } } } } } } } } }
+        i = i + 1
+    }
+    return positional, body, tags, title, tag, query_id, limit, use_stdin, body_only, text_mode
+}
+
+func cmd_list(a) {
+    positional, _, _, _, tag, _, limit, _, _, text_mode := parse_flags(a, 2)
+    ns := store_list()
+    out := []Note{}
+    i := 0
+    while i < len(ns) {
+        if tag == "" || contains(ns[i].tags, tag) {
+            out = append(out, ns[i])
+            if limit > 0 && len(out) >= limit { break }
+        }
+        i = i + 1
+    }
+    out = sort_by(out, func(x, y) { return x.updated > y.updated })
+    if text_mode {
+        i = 0
+        while i < len(out) {
+            println(out[i].id + "\t" + out[i].title + "\t" + out[i].tags)
+            i = i + 1
+        }
+        exit(0)
+    }
+    emit_note_list("list", out)
+}
+
+func cmd_new(a) {
+    positional, body, tags, _, _, _, _, use_stdin, _, _ := parse_flags(a, 2)
+    title := positional
+    if title == "" {
+        emit_error(82, "validation_error", "new needs a title", false, "[\"machin-notes new \\\"<title>\\\" --stdin\"]")
+    }
+    body = read_body(body, use_stdin)
+    id := store_create(title, body, tags)
+    if id == "" {
+        emit_error(110, "internal_error", "create failed — backend did not return an id", true, "[\"machin-365 service status\"]")
+    }
+    emit_note("new", Note{id: id, title: title, body: body, tags: tags, created: now_ms(), updated: now_ms()})
+}
+
+func load_note_or_die(id) (n) {
+    if id == "" {
+        emit_error(82, "validation_error", "missing note id", false, "[\"machin-notes list\"]")
+    }
+    ns := store_list()
+    found, idx := store_find(ns, id)
+    if found == false {
+        emit_error(92, "not_found", "no note with id " + id, false, "[\"machin-notes list\"]")
+    }
+    return ns[idx]
+}
+
+func cmd_show(a) {
+    positional, _, _, _, _, _, _, _, body_only, text_mode := parse_flags(a, 2)
+    n := load_note_or_die(positional)
+    if body_only {
+        println(n.body)
+        exit(0)
+    }
+    if text_mode {
+        println("# " + n.title)
+        println("")
+        println(n.body)
+        exit(0)
+    }
+    emit_note("show", n)
+}
+
+func cmd_set(a) {
+    positional, body, tags, title, _, _, _, use_stdin, _, _ := parse_flags(a, 2)
+    n := load_note_or_die(positional)
+    nt := n.title
+    nb := n.body
+    ng := n.tags
+    if title != "" { nt = title }
+    if use_stdin || body != "" { nb = read_body(body, use_stdin) }
+    if tags != "" { ng = tags }
+    store_update(n.id, nt, nb, ng)
+    emit_note("set", Note{id: n.id, title: nt, body: nb, tags: ng, created: n.created, updated: now_ms()})
+}
+
+func cmd_append(a) {
+    positional, body, _, _, _, _, _, use_stdin, _, _ := parse_flags(a, 2)
+    n := load_note_or_die(positional)
+    extra := read_body(body, use_stdin)
+    nb := n.body
+    if nb != "" { nb = nb + "\n" }
+    nb = nb + extra
+    store_update(n.id, n.title, nb, n.tags)
+    emit_note("append", Note{id: n.id, title: n.title, body: nb, tags: n.tags, created: n.created, updated: now_ms()})
+}
+
+func cmd_rm(a) {
+    positional, _, _, _, _, _, _, _, _, _ := parse_flags(a, 2)
+    n := load_note_or_die(positional)
+    store_delete(n.id)
+    println("{\"ok\":true,\"version\":" + json(VERSION) + ",\"command\":\"rm\",\"deleted\":" + json(n.id) + "}")
+    exit(0)
+}
+
+func cmd_search(a) {
+    positional, _, _, _, _, _, limit, _, _, text_mode := parse_flags(a, 2)
+    if positional == "" {
+        emit_error(82, "validation_error", "search needs a query", false, "[\"machin-notes search <query>\"]")
+    }
+    ns := store_list()
+    out := []Note{}
+    i := 0
+    while i < len(ns) {
+        if note_matches(ns[i], positional) {
+            out = append(out, ns[i])
+            if limit > 0 && len(out) >= limit { break }
+        }
+        i = i + 1
+    }
+    out = sort_by(out, func(x, y) { return x.updated > y.updated })
+    if text_mode {
+        i = 0
+        while i < len(out) {
+            println(out[i].id + "\t" + out[i].title)
+            i = i + 1
+        }
+        exit(0)
+    }
+    emit_note_list("search", out)
+}
+
+func export_file_name(n) {
+    short := n.id
+    if len(short) > 8 { short = substr(short, 0, 8) }
+    return slugify(n.title) + "-" + short + ".md"
+}
+
+func cmd_export(a) {
+    positional, _, _, _, _, _, _, _, _, _ := parse_flags(a, 2)
+    if positional == "" {
+        emit_error(82, "validation_error", "export needs a target directory", false, "[\"machin-notes export <dir>\"]")
+    }
+    mkdir(positional)
+    if is_dir(positional) == false {
+        emit_error(80, "invalid_arguments", "not a writable directory: " + positional, false, "[]")
+    }
+    ns := store_list()
+    written := 0
+    i := 0
+    while i < len(ns) {
+        n := ns[i]
+        content := "---\nid: " + n.id + "\ntitle: " + replace(n.title, "\n", " ") +
+            "\ntags: " + n.tags + "\ncreated: " + str(n.created) + "\nupdated: " + str(n.updated) +
+            "\n---\n\n" + n.body + "\n"
+        rc := write_file(positional + "/" + export_file_name(n), content)
+        if rc != -1 { written = written + 1 }
+        i = i + 1
+    }
+    println("{\"ok\":true,\"version\":" + json(VERSION) + ",\"command\":\"export\",\"dir\":" + json(positional) + ",\"written\":" + str(written) + ",\"total\":" + str(len(ns)) + "}")
+    exit(0)
+}
+
+func frontmatter_field(text, field) {
+    lines := split(text, "\n")
+    prefix := field + ": "
+    i := 0
+    while i < len(lines) {
+        if has_prefix(lines[i], prefix) {
+            return trim(substr(lines[i], len(prefix), len(lines[i])))
+        }
+        if lines[i] == "---" && i > 0 { break }
+        i = i + 1
+    }
+    return ""
+}
+
+func strip_frontmatter(text) {
+    if has_prefix(text, "---\n") == false { return text }
+    rest := substr(text, 4, len(text))
+    idx := index(rest, "\n---")
+    if idx < 0 { return text }
+    body := substr(rest, idx + 4, len(rest))
+    if has_prefix(body, "\n") { body = substr(body, 1, len(body)) }
+    return trim(body)
+}
+
+func cmd_import(a) {
+    positional, _, _, _, _, _, _, _, _, _ := parse_flags(a, 2)
+    if positional == "" || is_dir(positional) == false {
+        emit_error(80, "invalid_arguments", "import needs a directory of .md files", false, "[\"machin-notes export <dir>  # to see the format\"]")
+    }
+    files := list_dir(positional)
+    existing := store_list()
+    created := 0
+    updated := 0
+    skipped := 0
+    i := 0
+    while i < len(files) {
+        f := files[i]
+        if has_suffix(f, ".md") {
+            text := read_file(positional + "/" + f)
+            fid := frontmatter_field(text, "id")
+            ftitle := frontmatter_field(text, "title")
+            ftags := frontmatter_field(text, "tags")
+            body := strip_frontmatter(text)
+            if ftitle == "" { ftitle = replace(f, ".md", "") }
+            found, idx := store_find(existing, fid)
+            if fid != "" && found {
+                store_update(fid, ftitle, body, ftags)
+                updated = updated + 1
+            } else {
+                nid := store_create(ftitle, body, ftags)
+                if nid == "" { skipped = skipped + 1 } else { created = created + 1 }
+            }
+        }
+        i = i + 1
+    }
+    println("{\"ok\":true,\"version\":" + json(VERSION) + ",\"command\":\"import\",\"dir\":" + json(positional) +
+        ",\"created\":" + str(created) + ",\"updated\":" + str(updated) + ",\"skipped\":" + str(skipped) + "}")
+    exit(0)
+}
+
+func print_help() {
+    println("machin-notes — agent-first, local-first notes (machin-365)")
+    println("")
+    println("usage:")
+    println("  machin-notes list [--tag x] [--limit n] [--text]")
+    println("  machin-notes new <title> [--body s|--stdin] [--tags a,b]")
+    println("  machin-notes show <id> [--body-only|--text]")
+    println("  machin-notes set <id> [--title t] [--body s|--stdin] [--tags a,b]")
+    println("  machin-notes append <id> [--body s|--stdin]")
+    println("  machin-notes rm <id>")
+    println("  machin-notes search <query> [--limit n]")
+    println("  machin-notes export <dir> | import <dir>")
+    println("  machin-notes guide [--human]   — the full mental model, embedded")
+    println("  machin-notes help-json         — machine-readable catalog")
+    println("  machin-notes feedback \"<msg>\" [--kind bug|idea|praise|note]")
+    println("  machin-notes version")
+    println("")
+    println("JSON on stdout by default. Storage: local bkn (machin-365 service) or")
+    println("SQLite fallback. Backends: MDK_NOTES_BACKEND=bkn|sqlite. See guide.")
+    exit(0)
+}
+
+func main() {
+    a := args()
+    if len(a) < 2 { print_help() }
+    cmd := a[1]
+    if cmd == "help" || cmd == "--help" || cmd == "-h" { print_help() }
+    if cmd == "guide" { cmd_guide(a) }
+    if cmd == "help-json" || cmd == "--help-json" { cmd_help_json() }
+    if cmd == "feedback" { cmd_feedback(a) }
+    if cmd == "version" || cmd == "--version" || cmd == "-V" {
+        println("{\"ok\":true,\"version\":" + json(VERSION) + "}")
+        exit(0)
+    }
+    if cmd == "list" { cmd_list(a) }
+    if cmd == "new" { cmd_new(a) }
+    if cmd == "show" { cmd_show(a) }
+    if cmd == "set" { cmd_set(a) }
+    if cmd == "append" { cmd_append(a) }
+    if cmd == "rm" { cmd_rm(a) }
+    if cmd == "search" { cmd_search(a) }
+    if cmd == "export" { cmd_export(a) }
+    if cmd == "import" { cmd_import(a) }
+    emit_error(80, "invalid_arguments", "unknown command: " + cmd, false, "[\"machin-notes help\",\"machin-notes guide\"]")
+}

@@ -1,0 +1,112 @@
+name: release
+
+# Cut a release by pushing a version tag:
+#   git tag v0.1.0 && git push origin v0.1.0
+# Builds machin-notes natively for linux/amd64 and linux/arm64 and attaches
+# the binaries plus SHA256SUMS.txt. Asset names match the machin-365
+# catalog.json contract: machin-notes-linux-<arch> (no version in filename).
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install machin v0.152.0
+        run: |
+          curl -fsSL -o /tmp/machin \
+            "https://github.com/javimosch/machin/releases/download/v0.152.0/machin-v0.152.0-linux-${{ matrix.arch }}"
+          chmod +x /tmp/machin
+          sudo mv /tmp/machin /usr/local/bin/machin
+
+      - name: Build binary
+        run: |
+          mkdir -p dist
+          machin encode src/data.src src/notes.src src/cmds.src > notes.mfl
+          machin build notes.mfl -o "dist/machin-notes-linux-${{ matrix.arch }}" --static
+          file "dist/machin-notes-linux-${{ matrix.arch }}"
+
+      - name: Smoke test
+        run: |
+          if [ "${{ matrix.arch }}" = "amd64" ]; then
+            export MDK_NOTES_BACKEND=sqlite MDK_NOTES_DB=/tmp/smoke.db
+            rm -f /tmp/smoke.db
+            echo hi | "dist/machin-notes-linux-${{ matrix.arch }}" new smoke --stdin | grep -q '"ok":true'
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: machin-notes-linux-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # RELEASE GUARD, same shape as machin-tasks/machin-bkn: a tag push is
+      # not a protected operation, so prove the tagged commit is on master
+      # and that CI went green on it before anything is published.
+      - name: Verify the tag is on master and CI passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          SHA="${GITHUB_SHA}"
+          echo "tagged commit: $SHA"
+
+          git fetch --quiet origin master
+
+          if ! git merge-base --is-ancestor "$SHA" origin/master; then
+            echo "::error::$SHA is not contained in origin/master — refusing to release a commit that is not on the default branch."
+            exit 1
+          fi
+          echo "  on master: yes"
+
+          CONCLUSION=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=${SHA}&status=completed" \
+            --jq '[.workflow_runs[] | select(.name == "ci")] | first | .conclusion // "none"')
+          echo "  ci conclusion: $CONCLUSION"
+          if [ "$CONCLUSION" != "success" ]; then
+            echo "::error::CI for $SHA is '${CONCLUSION}', not 'success' — refusing to release an unverified commit. Wait for CI, or fix it, then re-tag."
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          ( cd dist && sha256sum machin-notes-* > SHA256SUMS.txt && ls -l )
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* \
+              --title "machin-notes $TAG" \
+              --generate-notes
+          fi

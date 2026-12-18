@@ -1,0 +1,194 @@
+// notes.src — machin-notes CLI. Agent-first, JSON-by-default note store.
+// A Notion-shaped job done the machin-365 way: your notes on your own
+// computer (local bkn, or SQLite fallback), markdown bodies, everything
+// scriptable. See `machin-notes guide`.
+
+var VERSION = "0.1.0"
+
+// --- output helpers --------------------------------------------------------
+
+func emit_error(code, etype, message, recoverable, suggestions) {
+    println("{\"ok\":false,\"error\":{\"code\":" + str(code) +
+        ",\"type\":" + json(etype) + ",\"message\":" + json(message) +
+        ",\"recoverable\":" + json(recoverable) + ",\"suggestions\":" + suggestions + "}}")
+    exit(code)
+}
+
+func note_json(n) {
+    return "{\"id\":" + json(n.id) + ",\"title\":" + json(n.title) +
+        ",\"body\":" + json(n.body) + ",\"tags\":" + json(n.tags) +
+        ",\"created\":" + str(n.created) + ",\"updated\":" + str(n.updated) + "}"
+}
+
+func note_brief_json(n) {
+    return "{\"id\":" + json(n.id) + ",\"title\":" + json(n.title) +
+        ",\"tags\":" + json(n.tags) + ",\"updated\":" + str(n.updated) +
+        ",\"chars\":" + str(len(n.body)) + "}"
+}
+
+func emit_note_list(cmd, ns) {
+    out := "{\"ok\":true,\"version\":" + json(VERSION) + ",\"command\":" + json(cmd) +
+        ",\"backend\":" + json(store_backend()) + ",\"count\":" + str(len(ns)) + ",\"notes\":["
+    i := 0
+    while i < len(ns) {
+        if i > 0 { out = out + "," }
+        out = out + note_brief_json(ns[i])
+        i = i + 1
+    }
+    println(out + "]}")
+    exit(0)
+}
+
+func emit_note(cmd, n) {
+    println("{\"ok\":true,\"version\":" + json(VERSION) + ",\"command\":" + json(cmd) +
+        ",\"backend\":" + json(store_backend()) + ",\"note\":" + note_json(n) + "}")
+    exit(0)
+}
+
+// --- small utilities ---------------------------------------------------------
+
+func slugify(title) {
+    s := to_lower(trim(title))
+    out := ""
+    i := 0
+    dash := false
+    while i < len(s) {
+        c := substr(s, i, i + 1)
+        ok := (c >= "a" && c <= "z") || (c >= "0" && c <= "9")
+        if ok {
+            out = out + c
+            dash = false
+        } else {
+            if dash == false && len(out) > 0 { out = out + "-"  dash = true }
+        }
+        i = i + 1
+    }
+    if len(out) > 40 { out = substr(out, 0, 40) }
+    if out == "" { out = "note" }
+    return out
+}
+
+func note_matches(n, q) {
+    hay := to_lower(n.title + "\n" + n.body + "\n" + n.tags)
+    return contains(hay, to_lower(q))
+}
+
+func read_body(flags_body, use_stdin) {
+    if use_stdin { return read_stdin() }
+    return flags_body
+}
+
+// --- guide (cli-guide-spec, embedded) -----------------------------------------
+
+func guide_json() {
+    g := "{"
+    g = g + "\"machin-notes\":\"agent-first, local-first notes — a Notion-shaped job, machin-365 style\","
+    g = g + "\"one_liner\":\"Markdown notes on your own computer, in the machin-365 local bkn (or a SQLite file when no suite is configured). Every operation is a CLI command with JSON output, so an agent can drive it end to end.\","
+    g = g + "\"version\":" + json(VERSION) + ","
+    g = g + "\"model\":{"
+    g = g + "\"storage\":\"two backends picked once per process: local bkn (preferred, collection m365/notes, syncs via machin-365 sync) or SQLite fallback (~/.local/share/mdk-notes/notes.db). Force with MDK_NOTES_BACKEND=bkn|sqlite.\","
+    g = g + "\"note\":\"{id, title, body (markdown/plaintext), tags (comma-separated string), created, updated} — id is an opaque string, int-like in sqlite mode.\","
+    g = g + "\"sync\":\"every write stamps _mtime for last-writer-wins suite sync; deletes write a sync/tombstones record first in bkn mode.\","
+    g = g + "\"output\":\"JSON on stdout by default — stdout is the API. Errors are typed JSON with semantic exit codes (cli-output-spec).\""
+    g = g + "},"
+    g = g + "\"loop\":[\"machin-notes new 'title' --stdin or --body\",\"machin-notes list / search <q>\",\"machin-notes show <id>\",\"machin-notes set/append <id>\",\"machin-notes export <dir> for plain .md files\"],"
+    g = g + "\"concepts\":{"
+    g = g + "\"bkn\":\"the machin-365 storage server; machin-notes reads $MACHIN_365_HOME/config.json for local_port/local_token, same as machin-tasks\","
+    g = g + "\"tags\":\"one comma-separated string field — filter with list --tag or search\","
+    g = g + "\"export format\":\"one .md file per note, yaml-ish frontmatter (id/title/tags/created/updated) then the body; import reads the same shape back\""
+    g = g + "},"
+    g = g + "\"commands\":{\"local\":["
+    g = g + "\"machin-notes list [--tag x] [--limit n]\",\"machin-notes new <title> [--body s|--stdin] [--tags a,b]\","
+    g = g + "\"machin-notes show <id> [--body-only]\",\"machin-notes set <id> [--title t] [--body s|--stdin] [--tags a,b]\","
+    g = g + "\"machin-notes append <id> [--body s|--stdin]\",\"machin-notes rm <id>\",\"machin-notes search <query>\","
+    g = g + "\"machin-notes export <dir>\",\"machin-notes import <dir>\"],"
+    g = g + "\"meta\":[\"machin-notes guide [--human|--text]\",\"machin-notes help-json\",\"machin-notes feedback \\\"<msg>\\\"\",\"machin-notes version\"]},"
+    g = g + "\"examples\":["
+    g = g + "{\"goal\":\"capture a note from another tool's output\",\"do\":[\"somecmd | machin-notes new 'deploy notes' --stdin --tags ops,deploy\"]},"
+    g = g + "{\"goal\":\"find and read a note\",\"do\":[\"machin-notes search sqlite\",\"machin-notes show <id> --body-only\"]},"
+    g = g + "{\"goal\":\"move notes to plain markdown files (e.g. leaving Notion-style lock-in)\",\"do\":[\"machin-notes export ~/notes-md\"]},"
+    g = g + "{\"goal\":\"agent edits a note in place\",\"do\":[\"machin-notes show <id> --body-only > /tmp/n.md\",\"# edit /tmp/n.md\",\"machin-notes set <id> --stdin < /tmp/n.md\"]}"
+    g = g + "],"
+    g = g + "\"gotchas\":["
+    g = g + "\"backend is picked once per process: start machin-365 service BEFORE using notes if you want bkn+sync, otherwise you silently land in sqlite — two stores, no automatic merge (machin-365 auth adopt-local is the suite's answer)\","
+    g = g + "\"ids are backend-local: the same note has different ids in sqlite vs bkn — export/import re-mints ids unless the frontmatter id already exists in the target store\","
+    g = g + "\"search is a client-side substring match — fine at notes scale, not a full-text index\","
+    g = g + "\"body is plain text/markdown. No rich text, no embedded media yet — files belong somewhere else and get linked\""
+    g = g + "],"
+    g = g + "\"see_also\":[\"machin-notes help-json\",\"machin-365 sync\",\"https://github.com/javimosch/machin-notes\"]"
+    g = g + "}"
+    return g
+}
+
+func cmd_guide(a) {
+    human := false
+    i := 2
+    while i < len(a) {
+        if a[i] == "--human" || a[i] == "--text" { human = true }
+        i = i + 1
+    }
+    if human {
+        println("# machin-notes guide")
+        println("")
+        println("Agent-first, local-first notes — a Notion-shaped job, machin-365 style.")
+        println("Markdown bodies, your own computer, JSON on stdout. Run `machin-notes guide`")
+        println("without --human for the full structured guide (model, loop, concepts,")
+        println("commands, examples, gotchas). Quick loop:")
+        println("")
+        println("  machin-notes new 'title' --stdin --tags x,y")
+        println("  machin-notes list | search <q> | show <id>")
+        println("  machin-notes set/append <id> --stdin")
+        println("  machin-notes export <dir>")
+        println("")
+        println("Storage: local bkn if the machin-365 service is running, SQLite otherwise.")
+    } else {
+        println("{\"ok\":true,\"version\":" + json(VERSION) + ",\"guide\":" + guide_json() + "}")
+    }
+    exit(0)
+}
+
+func cmd_help_json() {
+    println("{\"version\":" + json(VERSION) + ",\"output\":\"json\",\"commands\":{" +
+        "\"list\":{\"args\":[],\"flags\":[\"--tag <t>\",\"--limit <n>\",\"--text\"],\"auth\":false}," +
+        "\"new\":{\"args\":[\"title\"],\"flags\":[\"--body <s>\",\"--stdin\",\"--tags <a,b>\"],\"auth\":false}," +
+        "\"show\":{\"args\":[\"id\"],\"flags\":[\"--body-only\",\"--text\"],\"auth\":false}," +
+        "\"set\":{\"args\":[\"id\"],\"flags\":[\"--title <t>\",\"--body <s>\",\"--stdin\",\"--tags <a,b>\"],\"auth\":false}," +
+        "\"append\":{\"args\":[\"id\"],\"flags\":[\"--body <s>\",\"--stdin\"],\"auth\":false}," +
+        "\"rm\":{\"args\":[\"id\"],\"auth\":false}," +
+        "\"search\":{\"args\":[\"query\"],\"flags\":[\"--limit <n>\"],\"auth\":false}," +
+        "\"export\":{\"args\":[\"dir\"],\"auth\":false}," +
+        "\"import\":{\"args\":[\"dir\"],\"auth\":false}," +
+        "\"guide\":{\"args\":[],\"flags\":[\"--human\"],\"auth\":false}," +
+        "\"help-json\":{\"args\":[],\"auth\":false}," +
+        "\"feedback\":{\"args\":[\"message\"],\"flags\":[\"--kind <k>\",\"--context <c>\"],\"auth\":false}," +
+        "\"version\":{\"args\":[],\"auth\":false}" +
+        "},\"exit_codes\":{\"0\":\"success\",\"80\":\"invalid arguments\",\"82\":\"validation error\",\"92\":\"note not found\",\"100\":\"backend connection error\",\"110\":\"internal error\"}," +
+        "\"env\":[\"MACHIN_365_HOME\",\"MDK_NOTES_BACKEND\",\"MDK_NOTES_BKN_URL\",\"MDK_NOTES_BKN_TOKEN\",\"MDK_NOTES_DB\",\"FEEDBACK_RELAY\"]}")
+    exit(0)
+}
+
+func cmd_feedback(a) {
+    msg := ""
+    kind := "note"
+    ctx := ""
+    i := 2
+    while i < len(a) {
+        if a[i] == "--kind" && i + 1 < len(a) { i = i + 1  kind = a[i] } else {
+        if a[i] == "--context" && i + 1 < len(a) { i = i + 1  ctx = a[i] } else {
+        if has_prefix(a[i], "-") == false && msg == "" { msg = a[i] } } }
+        i = i + 1
+    }
+    if msg == "" {
+        emit_error(82, "validation_error", "feedback needs a message", false, "[\"machin-notes feedback \\\"<message>\\\"\"]")
+    }
+    relay := env("FEEDBACK_RELAY")
+    if relay == "" { relay = "https://feedback.intrane.fr/v1/feedback" }
+    if relay != "off" {
+        payload := "{\"app\":\"machin-notes\",\"version\":" + json(VERSION) +
+            ",\"kind\":" + json(kind) + ",\"message\":" + json(msg) +
+            ",\"context\":" + json(ctx) + ",\"ts\":" + str(now_ms()) + "}"
+        _, _, _ := http_request("POST", relay, []string{"Content-Type: application/json"}, payload)
+    }
+    println("{\"ok\":true,\"version\":" + json(VERSION) + ",\"command\":\"feedback\",\"recorded\":true}")
+    exit(0)
+}
