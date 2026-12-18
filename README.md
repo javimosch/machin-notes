@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/icon.svg" width="112" alt="machin-notes — a paper note with a markdown hash">
+</p>
+
 # machin-notes
 
 Agent-first, local-first notes for [machin-365](https://github.com/javimosch/machin-365)

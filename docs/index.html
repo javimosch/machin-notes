@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>machin-notes — agent-first, local-first markdown notes</title>
+<meta name="description" content="A Notion-shaped job done the machin way: markdown notes on your own computer, every operation a scriptable CLI command with JSON output. Single static binary, no runtime.">
+<meta name="keywords" content="notes, markdown, cli, local-first, agent-first, machin-365, notion alternative">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="machin-notes — agent-first, local-first markdown notes">
+<meta property="og:description" content="Markdown notes on your own computer. Every operation a scriptable CLI command with JSON output. Single static binary, no runtime, no lock-in.">
+<meta property="og:url" content="https://javimosch.github.io/machin-notes/">
+<meta property="og:image" content="https://javimosch.github.io/machin-notes/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+:root {
+  --bg: #f4f1ea;
+  --panel: #fbf9f4;
+  --ink: #1c1a16;
+  --muted: #6d675c;
+  --line: #ddd6c8;
+  --accent: #2f5d3a;
+  --accent-ink: #fff;
+  --danger: #a33b2e;
+  --code-bg: #26221c;
+  --code-ink: #e8e2d4;
+  --mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1a1815;
+    --panel: #232019;
+    --ink: #e8e2d4;
+    --muted: #a29a88;
+    --line: #3d382e;
+    --accent: #5da46e;
+    --accent-ink: #101510;
+    --code-bg: #12100d;
+    --code-ink: #e8e2d4;
+  }
+}
+* { box-sizing: border-box; margin: 0; }
+body {
+  background: var(--bg); color: var(--ink);
+  font: 16px/1.6 -apple-system, "Segoe UI", Inter, Roboto, sans-serif;
+}
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+nav {
+  display: flex; align-items: center; gap: 14px;
+  max-width: 1020px; margin: 0 auto; padding: 18px 24px;
+}
+nav img { width: 30px; height: 30px; }
+nav .brand { font-weight: 700; font-size: 17px; }
+nav .brand .m { font-family: var(--mono); color: var(--accent); }
+nav .spacer { flex: 1; }
+nav a.nl { color: var(--muted); font-size: 14px; margin-left: 18px; }
+nav a.nl:hover { color: var(--ink); text-decoration: none; }
+.hero {
+  max-width: 1020px; margin: 0 auto; padding: 64px 24px 48px;
+  display: flex; gap: 48px; align-items: center; flex-wrap: wrap;
+}
+.hero img.icon { width: 168px; height: 168px; flex-shrink: 0; }
+.hero h1 { font-size: 52px; letter-spacing: -1.5px; line-height: 1.05; }
+.hero h1 .m { font-family: var(--mono); color: var(--accent); }
+.hero .tag { font-size: 20px; color: var(--muted); margin-top: 14px; max-width: 560px; }
+.badge {
+  display: inline-block; margin-top: 16px; padding: 4px 12px; border-radius: 999px;
+  border: 1px solid var(--danger); color: var(--danger);
+  font-family: var(--mono); font-size: 12px;
+}
+.buttons { margin-top: 26px; display: flex; gap: 12px; flex-wrap: wrap; }
+.btn {
+  display: inline-block; padding: 10px 22px; border-radius: 8px; font-size: 15px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+}
+.btn:hover { border-color: var(--accent); text-decoration: none; }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+main { max-width: 1020px; margin: 0 auto; padding: 0 24px 80px; }
+section { margin-top: 72px; }
+h2 { font-size: 30px; letter-spacing: -0.5px; margin-bottom: 8px; }
+.sub { color: var(--muted); margin-bottom: 28px; max-width: 640px; }
+.term {
+  background: var(--code-bg); color: var(--code-ink); border-radius: 12px;
+  font-family: var(--mono); font-size: 13.5px; line-height: 1.7;
+  overflow-x: auto; border: 1px solid var(--line);
+}
+.term .bar {
+  display: flex; gap: 7px; padding: 12px 16px; border-bottom: 1px solid rgba(255,255,255,.08);
+}
+.term .bar i { width: 11px; height: 11px; border-radius: 50%; background: #5a5346; display: block; }
+.term pre { padding: 16px 20px; }
+.term .c { color: #8f877a; }
+.term .g { color: #7fbf8f; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; }
+.card {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 24px;
+}
+.card h3 { font-size: 17px; margin-bottom: 8px; }
+.card p { color: var(--muted); font-size: 14.5px; }
+.card code { font-family: var(--mono); font-size: 13px; background: var(--bg); padding: 1px 5px; border-radius: 4px; }
+.stats {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 18px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 28px;
+}
+.stat .n { font-family: var(--mono); font-size: 30px; color: var(--accent); font-weight: 700; }
+.stat .l { color: var(--muted); font-size: 13.5px; margin-top: 2px; }
+table.verbs { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+table.verbs td { padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.verbs td:first-child { font-family: var(--mono); font-size: 13px; color: var(--accent); }
+table.verbs td:last-child { color: var(--muted); }
+.keys { display: flex; flex-wrap: wrap; gap: 10px; }
+.key {
+  font-family: var(--mono); font-size: 13px; padding: 6px 12px;
+  border: 1px solid var(--line); border-bottom-width: 3px; border-radius: 7px; background: var(--panel);
+}
+.key b { color: var(--accent); }
+.warn {
+  border: 1px solid var(--danger); border-radius: 12px; padding: 20px 24px;
+  background: var(--panel);
+}
+.warn h3 { color: var(--danger); font-size: 16px; margin-bottom: 8px; }
+.warn p, .warn li { color: var(--muted); font-size: 14.5px; }
+.warn ul { padding-left: 22px; margin-top: 8px; }
+pre.sh {
+  background: var(--code-bg); color: var(--code-ink); border-radius: 10px;
+  font-family: var(--mono); font-size: 13.5px; padding: 16px 20px; overflow-x: auto;
+  border: 1px solid var(--line);
+}
+footer {
+  border-top: 1px solid var(--line); margin-top: 80px;
+  padding: 28px 24px 40px; text-align: center; color: var(--muted); font-size: 13.5px;
+}
+footer a { color: var(--muted); text-decoration: underline; }
+@media (max-width: 720px) {
+  table.verbs { display: block; overflow-x: auto; }
+  .hero { padding-top: 36px; gap: 28px; }
+  .hero h1 { font-size: 38px; }
+  .hero img.icon { width: 110px; height: 110px; }
+  nav a.nl { display: none; }
+}
+</style>
+</head>
+<body>
+<nav>
+  <img src="icon.svg" alt="machin-notes icon">
+  <span class="brand"><span class="m">machin</span>-notes</span>
+  <span class="spacer"></span>
+  <a class="nl" href="#quickstart">quickstart</a>
+  <a class="nl" href="#cli">cli</a>
+  <a class="nl" href="#ui">web ui</a>
+  <a class="nl" href="#storage">storage</a>
+  <a class="nl" href="https://github.com/javimosch/machin-notes">github</a>
+</nav>
+
+<div class="hero">
+  <img class="icon" src="icon.svg" alt="a paper note with a markdown hash">
+  <div>
+    <h1><span class="m">machin</span>-notes</h1>
+    <p class="tag">A Notion-shaped job done the machin way: markdown notes on your own
+    computer, every operation a scriptable CLI command with JSON on stdout.</p>
+    <span class="badge">early version — no native desktop window yet</span>
+    <div class="buttons">
+      <a class="btn primary" href="https://github.com/javimosch/machin-notes">view on github</a>
+      <a class="btn" href="#quickstart">quickstart</a>
+    </div>
+  </div>
+</div>
+
+<main>
+
+<section>
+  <div class="term">
+    <div class="bar"><i></i><i></i><i></i></div>
+<pre><span class="c"># capture a note from another tool's output</span>
+$ somecmd | machin-notes new "deploy runbook" --stdin --tags ops,infra
+<span class="g">{"ok":true,"command":"new","backend":"bkn","note":{"id":"01HF8…",…}}</span>
+
+<span class="c"># find and read it</span>
+$ machin-notes search sqlite --limit 3
+<span class="g">{"ok":true,"count":2,"notes":[{"id":"01HF8…","title":"deploy runbook",…}]}</span>
+
+<span class="c"># your notes are never hostage: plain markdown files out</span>
+$ machin-notes export ~/notes-md
+<span class="g">{"ok":true,"written":41,"total":41}</span>
+
+<span class="c"># humans get a browser UI over the same store</span>
+$ machin-notes ui
+<span class="g">{"ok":true,"ui":"http://127.0.0.1:17631"}</span></pre>
+  </div>
+</section>
+
+<section>
+  <h2>Why it exists</h2>
+  <p class="sub">Notes are the kind of data you most regret losing to a closing startup
+  or a subscription you stopped paying. machin-notes keeps them on your own disk,
+  in plain markdown, while staying nicer to operate than a folder of files.</p>
+  <div class="cards">
+    <div class="card">
+      <h3>Agent-first, CLI-first</h3>
+      <p>stdout is the API: JSON by default, typed errors with semantic exit codes, embedded
+      <code>guide</code> and <code>help-json</code>. An agent lands on a fresh machine and drives
+      it end to end with no external docs.</p>
+    </div>
+    <div class="card">
+      <h3>Local-first storage</h3>
+      <p>The suite-managed <strong>bkn</strong> is the primary store (syncs through
+      <code>machin-365 sync</code>); a SQLite fallback covers machines with no suite.
+      Every write stamps <code>_mtime</code> for last-writer-wins sync; deletes propagate
+      through tombstones.</p>
+    </div>
+    <div class="card">
+      <h3>No lock-in</h3>
+      <p><code>export</code> writes one plain <code>.md</code> file per note — frontmatter plus
+      body — and <code>import</code> reads them back. Leaving is a feature, not a migration
+      project.</p>
+    </div>
+    <div class="card">
+      <h3>A web UI in the same binary</h3>
+      <p><code>machin-notes ui</code> serves a single-page UI on loopback only: search, markdown
+      preview, keyboard-first editing. It is a second client of the same store — it can do
+      nothing the CLI cannot.</p>
+    </div>
+    <div class="card">
+      <h3>Archive, don't delete</h3>
+      <p><code>archive</code> hides a note from list and search without destroying it — a tag
+      convention both the CLI and the UI agree on, so it syncs and exports like any other data.</p>
+    </div>
+    <div class="card">
+      <h3>Single static binary</h3>
+      <p>Written in <a href="https://github.com/javimosch/machin">MFL</a>. No runtime, no
+      dependencies, no container. Copy the file and it runs.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="stats">
+    <div class="stat"><div class="n">7.3 MB</div><div class="l">static binary, zero runtime dependencies</div></div>
+    <div class="stat"><div class="n">19/19</div><div class="l">cli-specs conformance — output + guide specs</div></div>
+    <div class="stat"><div class="n">2</div><div class="l">storage backends — local bkn, SQLite fallback</div></div>
+    <div class="stat"><div class="n">v0.3.0</div><div class="l">early, honest, in production on the author's machines</div></div>
+  </div>
+</section>
+
+<section id="quickstart">
+  <h2>Quickstart</h2>
+  <p class="sub">Download the binary from
+  <a href="https://github.com/javimosch/machin-notes/releases">releases</a> (linux-amd64 and
+  linux-arm64), or build from source — it needs nothing but the
+  <a href="https://github.com/javimosch/machin">machin compiler</a>:</p>
+<pre class="sh">git clone https://github.com/javimosch/machin-notes
+cd machin-notes &amp;&amp; ./build.sh    # → build/machin-notes
+
+machin-notes new "first note" --stdin &lt; note.md
+machin-notes ui                   # browser opens on 127.0.0.1:17631</pre>
+  <p class="sub" style="margin-top:16px">Inside <a href="https://github.com/javimosch/machin-365">machin-365</a>
+  it is a catalog app: <code style="font-family:var(--mono)">machin-365 install notes</code> — and the launcher
+  opens the web UI when you click it.</p>
+</section>
+
+<section id="cli">
+  <h2>The CLI is the product</h2>
+  <p class="sub">Everything is a command; every command answers in JSON. This is the whole surface:</p>
+  <table class="verbs">
+    <tr><td>new &lt;title&gt; [--stdin] [--tags a,b]</td><td>capture a note — pipe anything in</td></tr>
+    <tr><td>list [--tag x] [--all|--archived]</td><td>brief JSON list, updated-first</td></tr>
+    <tr><td>search &lt;query&gt;</td><td>substring over title, body and tags</td></tr>
+    <tr><td>show &lt;id&gt; [--body-only]</td><td>read one note</td></tr>
+    <tr><td>set &lt;id&gt; [--stdin]</td><td>edit in place — agents rewrite whole notes</td></tr>
+    <tr><td>append &lt;id&gt; [--stdin]</td><td>append without reading first</td></tr>
+    <tr><td>archive &lt;id&gt; / unarchive &lt;id&gt;</td><td>hide without deleting</td></tr>
+    <tr><td>rm &lt;id&gt;</td><td>delete — tombstoned so sync propagates it</td></tr>
+    <tr><td>export &lt;dir&gt; / import &lt;dir&gt;</td><td>plain .md files out and back</td></tr>
+    <tr><td>ui [--port N]</td><td>the web UI, loopback only</td></tr>
+    <tr><td>guide / help-json</td><td>the embedded mental model, for humans and agents</td></tr>
+  </table>
+</section>
+
+<section id="ui">
+  <h2>The keyboard-first web UI</h2>
+  <p class="sub">For operating fast without a terminal. The shortcuts:</p>
+  <div class="keys">
+    <span class="key"><b>ctrl+n</b> new note</span>
+    <span class="key"><b>ctrl+s</b> save</span>
+    <span class="key"><b>ctrl+f</b> search</span>
+    <span class="key"><b>ctrl+d</b> discard changes</span>
+    <span class="key"><b>ctrl+a</b> archive</span>
+  </div>
+  <p class="sub" style="margin-top:16px">Sidebar with live search, markdown preview, unsaved-changes
+  guards, styled confirmations. Served on <strong>127.0.0.1 only</strong> — it never binds all
+  interfaces.</p>
+</section>
+
+<section id="storage">
+  <h2>Storage, honestly</h2>
+  <div class="warn">
+    <h3>the one caveat worth reading</h3>
+    <p>The backend is probed <strong>once per process</strong>. If you want bkn (and sync), start the
+    suite service first — <code style="font-family:var(--mono)">machin-365 service start</code>.
+    Otherwise notes land in the SQLite fallback: two separate stores, no automatic merge.</p>
+    <ul>
+      <li><strong>bkn</strong> (preferred): collection <code style="font-family:var(--mono)">m365/notes</code>, syncs via machin-365 sync</li>
+      <li><strong>sqlite fallback</strong>: <code style="font-family:var(--mono)">~/.local/share/mdk-notes/notes.db</code> when no bkn is configured</li>
+      <li>force one with <code style="font-family:var(--mono)">MDK_NOTES_BACKEND=bkn|sqlite</code></li>
+    </ul>
+  </div>
+</section>
+
+<section>
+  <h2>What this is not (yet)</h2>
+  <div class="cards">
+    <div class="card"><h3>No native desktop window</h3>
+      <p>The embedded web UI is the fast interface today. A machin-desktop app over the same
+      store is the planned follow-up for the non-technical audience.</p></div>
+    <div class="card"><h3>No full-text index</h3>
+      <p>Search is client-side substring matching — fine at notes scale, wrong at archive-of-everything scale.</p></div>
+    <div class="card"><h3>No rich text or embedded media</h3>
+      <p>Markdown and links. Images live in files next to your export, not in the note.</p></div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <p>machin-notes · MIT license · part of the
+  <a href="https://github.com/javimosch/machin-365">machin-365</a> ecosystem ·
+  <a href="https://github.com/javimosch/machin-notes">github</a></p>
+</footer>
+</body>
+</html>
