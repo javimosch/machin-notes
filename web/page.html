@@ -95,6 +95,28 @@ main { display: flex; flex: 1; min-height: 0; }
 #preview ul, #preview ol { padding-left: 22px; }
 #preview a { color: var(--accent); }
 #preview blockquote { border-left: 3px solid var(--line); margin-left: 0; padding-left: 14px; color: var(--muted); }
+#modal-overlay {
+  position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+  background: rgba(20,18,14,.45); display: none;
+  align-items: center; justify-content: center; z-index: 10;
+}
+#modal-overlay.visible { display: flex; }
+#modal {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  padding: 22px 24px; width: 400px; max-width: 90vw;
+  box-shadow: 0 8px 30px rgba(0,0,0,.2);
+}
+#modal-text { margin: 0 0 18px; font-size: 15px; line-height: 1.5; }
+#modal-buttons { display: flex; gap: 10px; justify-content: flex-end; align-items: center; }
+#modal-buttons .hint {
+  font-family: var(--mono); font-size: 10.5px; color: var(--muted); margin-right: auto;
+}
+.note-item.archived { opacity: .55; }
+#arch-toggle {
+  padding: 8px 14px; font-family: var(--mono); font-size: 11px; color: var(--muted);
+  cursor: pointer; border-top: 1px solid var(--line); user-select: none;
+}
+#arch-toggle:hover { color: var(--ink); }
 @media (max-width: 720px) {
   #sidebar { width: 100%; min-width: 0; position: absolute; z-index: 2; height: 100%; }
   #sidebar.hidden-mobile { display: none; }
@@ -112,15 +134,17 @@ main { display: flex; flex: 1; min-height: 0; }
   <div id="sidebar">
     <input id="search" placeholder="search notes…" autocomplete="off">
     <div id="list"></div>
+    <div id="arch-toggle">show archived</div>
   </div>
   <div id="editor">
-    <div id="editor-empty">select a note, or create one —<br>everything here is also <code style="font-family:var(--mono)">machin-notes</code> CLI data</div>
+    <div id="editor-empty">select a note, or create one —<br>everything here is also <code style="font-family:var(--mono)">machin-notes</code> CLI data<br><br><span style="font-family:var(--mono);font-size:11px">ctrl+n new · ctrl+s save · ctrl+f search · ctrl+d discard changes · ctrl+a archive</span></div>
     <div id="editor-form">
       <div id="title-row"><input id="title" placeholder="title" autocomplete="off"></div>
       <div id="tags-row"><input id="tags" placeholder="tags, comma separated" autocomplete="off"></div>
       <div id="toolbar">
         <button id="btn-save" class="primary">save</button>
         <button id="btn-preview">preview</button>
+        <button id="btn-archive">archive</button>
         <button id="btn-delete" class="danger">delete</button>
         <span class="status" id="status"></span>
       </div>
@@ -131,6 +155,16 @@ main { display: flex; flex: 1; min-height: 0; }
     </div>
   </div>
 </main>
+<div id="modal-overlay">
+  <div id="modal">
+    <p id="modal-text"></p>
+    <div id="modal-buttons">
+      <span class="hint">enter — confirm · esc — cancel</span>
+      <button id="modal-cancel">cancel</button>
+      <button id="modal-ok" class="primary">confirm</button>
+    </div>
+  </div>
+</div>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -138,6 +172,25 @@ let notes = [];
 let currentId = null;
 let dirty = false;
 let searching = "";
+let savedState = { title: "", tags: "", body: "" };
+let showArchived = false;
+let modalResolve = null;
+
+function ask(text) {
+  $("modal-text").textContent = text;
+  $("modal-overlay").classList.add("visible");
+  return new Promise(res => { modalResolve = res; });
+}
+function closeModal(answer) {
+  if (!modalResolve) return;
+  $("modal-overlay").classList.remove("visible");
+  const r = modalResolve;
+  modalResolve = null;
+  r(answer);
+}
+function noteIsArchived(tags) {
+  return (tags || "").split(",").map(t => t.trim()).indexOf("archived") >= 0;
+}
 
 function esc(s) {
   return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
@@ -199,7 +252,10 @@ function fmtTime(ms) {
 }
 
 async function refreshList() {
-  const data = await api("GET", "/api/notes" + (searching ? "?search=" + encodeURIComponent(searching) : ""));
+  let qs = [];
+  if (searching) qs.push("search=" + encodeURIComponent(searching));
+  if (showArchived) qs.push("all=1");
+  const data = await api("GET", "/api/notes" + (qs.length ? "?" + qs.join("&") : ""));
   notes = data.notes || [];
   const list = $("list");
   if (!notes.length) {
@@ -207,7 +263,7 @@ async function refreshList() {
     return;
   }
   list.innerHTML = notes.map(n =>
-    '<div class="note-item' + (n.id === currentId ? " active" : "") + '" data-id="' + esc(n.id) + '">' +
+    '<div class="note-item' + (n.id === currentId ? " active" : "") + (noteIsArchived(n.tags) ? " archived" : "") + '" data-id="' + esc(n.id) + '">' +
     '<div class="t">' + esc(n.title) + "</div>" +
     '<div class="meta">' + fmtTime(n.updated) + (n.tags ? " · " + esc(n.tags) : "") + " · " + n.chars + "ch</div>" +
     "</div>"
@@ -218,12 +274,13 @@ async function refreshList() {
 }
 
 async function openNote(id) {
-  if (dirty && !confirm("unsaved changes — discard?")) return;
+  if (dirty && !await ask("unsaved changes — discard them?")) return;
   const data = await api("GET", "/api/notes/" + encodeURIComponent(id));
   if (!data.ok) return;
   const n = data.note;
   currentId = n.id;
   dirty = false;
+  savedState = { title: n.title, tags: n.tags, body: n.body };
   $("editor-empty").style.display = "none";
   $("editor-form").classList.add("visible");
   $("title").value = n.title;
@@ -231,6 +288,7 @@ async function openNote(id) {
   $("body").value = n.body;
   setPreview(false);
   setStatus("");
+  $("btn-archive").textContent = noteIsArchived(n.tags) ? "unarchive" : "archive";
   refreshList();
 }
 
@@ -242,24 +300,62 @@ async function save() {
   const payload = { title: $("title").value, tags: $("tags").value, body: $("body").value };
   if (!payload.title.trim()) { setStatus("title required"); return; }
   const data = await api("PUT", "/api/notes/" + encodeURIComponent(currentId), payload);
-  if (data.ok) { dirty = false; setStatus("saved " + new Date().toLocaleTimeString()); refreshList(); }
+  if (data.ok) { dirty = false; savedState = { title: payload.title, tags: payload.tags, body: payload.body }; setStatus("saved " + new Date().toLocaleTimeString()); refreshList(); }
   else setStatus("save failed");
 }
 
 async function newNote() {
-  if (dirty && !confirm("unsaved changes — discard?")) return;
+  if (dirty && !await ask("unsaved changes — discard them?")) return;
   const data = await api("POST", "/api/notes", { title: "untitled", body: "", tags: "" });
-  if (data.ok) { dirty = false; await refreshList(); openNote(data.note.id); $("title").focus(); $("title").select(); }
+  if (data.ok) { dirty = false; await refreshList(); await openNote(data.note.id); $("title").focus(); $("title").select(); }
 }
 
 async function del() {
   if (!currentId) return;
-  if (!confirm("delete this note?")) return;
+  if (!await ask("delete this note? this is permanent")) return;
   await api("DELETE", "/api/notes/" + encodeURIComponent(currentId));
   currentId = null; dirty = false;
   $("editor-form").classList.remove("visible");
   $("editor-empty").style.display = "flex";
   refreshList();
+}
+
+async function discard() {
+  if (!currentId) return;
+  if (!dirty) { setStatus("nothing to discard"); return; }
+  if (!await ask("discard the unsaved changes? the note goes back to its last saved state")) return;
+  $("title").value = savedState.title;
+  $("tags").value = savedState.tags;
+  $("body").value = savedState.body;
+  dirty = false;
+  setStatus("reverted");
+  if ($("preview").style.display === "block") setPreview(true);
+}
+
+// archive is the exact tag "archived" — same convention the CLI maintains
+// with machin-notes archive/unarchive, so both faces agree on the data.
+async function toggleArchive() {
+  if (!currentId) return;
+  if (dirty) {
+    await save();
+    if (dirty) { setStatus("save first, then archive"); return; }
+  }
+  const arch = noteIsArchived($("tags").value);
+  if (!await ask(arch ? "unarchive this note? it returns to the list" : "archive this note? it leaves the list — nothing is deleted")) return;
+  let tags = $("tags").value;
+  if (arch) {
+    tags = tags.split(",").map(t => t.trim()).filter(t => t && t !== "archived").join(",");
+  } else {
+    tags = tags.trim() ? tags.trim() + ",archived" : "archived";
+  }
+  const data = await api("PUT", "/api/notes/" + encodeURIComponent(currentId), { title: $("title").value, tags: tags });
+  if (data.ok) {
+    $("tags").value = tags;
+    savedState.tags = tags;
+    $("btn-archive").textContent = arch ? "archive" : "unarchive";
+    setStatus(arch ? "unarchived" : "archived — ctrl+a again undoes it");
+    refreshList();
+  } else setStatus("archive failed");
 }
 
 function setPreview(on) {
@@ -278,12 +374,33 @@ $("btn-new").onclick = newNote;
 $("btn-save").onclick = save;
 $("btn-delete").onclick = del;
 $("btn-preview").onclick = () => setPreview($("preview").style.display !== "block");
+$("btn-archive").onclick = toggleArchive;
+$("arch-toggle").onclick = () => {
+  showArchived = !showArchived;
+  $("arch-toggle").textContent = showArchived ? "hide archived" : "show archived";
+  refreshList();
+};
 $("body").oninput = markDirty;
 $("title").oninput = markDirty;
 $("tags").oninput = markDirty;
 document.addEventListener("keydown", e => {
-  if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); save(); }
-  if ((e.ctrlKey || e.metaKey) && e.key === "f") { e.preventDefault(); $("search").focus(); $("search").select(); }
+  if (modalResolve) {
+    if (e.key === "Enter") { e.preventDefault(); closeModal(true); }
+    if (e.key === "Escape") { e.preventDefault(); closeModal(false); }
+    return;  // the modal owns the keyboard while it is open
+  }
+  if (!(e.ctrlKey || e.metaKey)) return;
+  if (e.key === "s") { e.preventDefault(); save(); }
+  if (e.key === "f") { e.preventDefault(); $("search").focus(); $("search").select(); }
+  if (e.key === "n") { e.preventDefault(); newNote(); }
+  if (e.key === "d") { e.preventDefault(); discard(); }
+  if (e.key === "a") {
+    // inside text fields ctrl+a is select-all — trapping it there would be
+    // hostile; archive only when focus is anywhere else.
+    const t = e.target;
+    const editable = t && (t.tagName === "TEXTAREA" || t.tagName === "INPUT");
+    if (!editable) { e.preventDefault(); toggleArchive(); }
+  }
 });
 window.addEventListener("beforeunload", e => { if (dirty) e.preventDefault(); });
 

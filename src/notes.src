@@ -3,7 +3,7 @@
 // computer (local bkn, or SQLite fallback), markdown bodies, everything
 // scriptable. See `machin-notes guide`.
 
-var VERSION = "0.2.0"
+var VERSION = "0.3.0"
 
 // --- output helpers --------------------------------------------------------
 
@@ -73,6 +73,45 @@ func note_matches(n, q) {
     return contains(hay, to_lower(q))
 }
 
+// --- archive: a tag convention CLI and UI agree on ---------------------------
+// Archive is the exact tag "archived" — no schema change, it syncs and
+// exports like any other tag. list/search hide archived notes by default;
+// --all includes them, --archived shows only them. Matching is exact-tag,
+// never substring: a tag like "unarchived" must not false-positive.
+
+func tag_exact(tags, want) {
+    parts := split(tags, ",")
+    i := 0
+    while i < len(parts) {
+        if trim(parts[i]) == want { return true }
+        i = i + 1
+    }
+    return false
+}
+
+func is_archived(n) { return tag_exact(n.tags, "archived") }
+
+func tags_with_archive(tags) {
+    if tag_exact(tags, "archived") { return tags }
+    if trim(tags) == "" { return "archived" }
+    return tags + ",archived"
+}
+
+func tags_without_archive(tags) {
+    parts := split(tags, ",")
+    out := ""
+    i := 0
+    while i < len(parts) {
+        t := trim(parts[i])
+        if t != "" && t != "archived" {
+            if out != "" { out = out + "," }
+            out = out + t
+        }
+        i = i + 1
+    }
+    return out
+}
+
 func read_body(flags_body, use_stdin) {
     if use_stdin { return read_stdin() }
     return flags_body
@@ -94,14 +133,14 @@ func guide_json() {
     g = g + "\"loop\":[\"machin-notes new 'title' --stdin or --body\",\"machin-notes list / search <q>\",\"machin-notes show <id>\",\"machin-notes set/append <id>\",\"machin-notes export <dir> for plain .md files\"],"
     g = g + "\"concepts\":{"
     g = g + "\"bkn\":\"the machin-365 storage server; machin-notes reads $MACHIN_365_HOME/config.json for local_port/local_token, same as machin-tasks\","
-    g = g + "\"tags\":\"one comma-separated string field — filter with list --tag or search\","
+    g = g + "\"tags\":\"one comma-separated string field — filter with list --tag or search\",\"archive\":\"archiving = the exact tag archived. list and search hide archived notes unless --all; --archived shows only them. archive/unarchive verbs just maintain that tag — no schema, syncs and exports like any tag\","
     g = g + "\"ui\":\"machin-notes ui serves a local web UI on 127.0.0.1 (loopback only) — a second client of the same store, JSON endpoints mirror the CLI verbs under /api/notes\",\"export format\":\"one .md file per note, yaml-ish frontmatter (id/title/tags/created/updated) then the body; import reads the same shape back\""
     g = g + "},"
     g = g + "\"commands\":{\"local\":["
-    g = g + "\"machin-notes list [--tag x] [--limit n]\",\"machin-notes new <title> [--body s|--stdin] [--tags a,b]\","
+    g = g + "\"machin-notes list [--tag x] [--limit n] [--all|--archived]\",\"machin-notes new <title> [--body s|--stdin] [--tags a,b]\","
     g = g + "\"machin-notes show <id> [--body-only]\",\"machin-notes set <id> [--title t] [--body s|--stdin] [--tags a,b]\","
     g = g + "\"machin-notes append <id> [--body s|--stdin]\",\"machin-notes rm <id>\",\"machin-notes search <query>\","
-    g = g + "\"machin-notes export <dir>\",\"machin-notes import <dir>\",\"machin-notes ui [--port N] [--no-open]\"],"
+    g = g + "\"machin-notes archive <id>\",\"machin-notes unarchive <id>\",\"machin-notes export <dir>\",\"machin-notes import <dir>\",\"machin-notes ui [--port N] [--no-open]\"],"
     g = g + "\"meta\":[\"machin-notes guide [--human|--text]\",\"machin-notes help-json\",\"machin-notes feedback \\\"<msg>\\\"\",\"machin-notes version\"]},"
     g = g + "\"examples\":["
     g = g + "{\"goal\":\"capture a note from another tool's output\",\"do\":[\"somecmd | machin-notes new 'deploy notes' --stdin --tags ops,deploy\"]},"
@@ -149,13 +188,13 @@ func cmd_guide(a) {
 
 func cmd_help_json() {
     println("{\"version\":" + json(VERSION) + ",\"output\":\"json\",\"commands\":{" +
-        "\"list\":{\"args\":[],\"flags\":[\"--tag <t>\",\"--limit <n>\",\"--text\"],\"auth\":false}," +
+        "\"list\":{\"args\":[],\"flags\":[\"--tag <t>\",\"--limit <n>\",\"--text\",\"--all\",\"--archived\"],\"auth\":false}," +
         "\"new\":{\"args\":[\"title\"],\"flags\":[\"--body <s>\",\"--stdin\",\"--tags <a,b>\"],\"auth\":false}," +
         "\"show\":{\"args\":[\"id\"],\"flags\":[\"--body-only\",\"--text\"],\"auth\":false}," +
         "\"set\":{\"args\":[\"id\"],\"flags\":[\"--title <t>\",\"--body <s>\",\"--stdin\",\"--tags <a,b>\"],\"auth\":false}," +
         "\"append\":{\"args\":[\"id\"],\"flags\":[\"--body <s>\",\"--stdin\"],\"auth\":false}," +
-        "\"rm\":{\"args\":[\"id\"],\"auth\":false}," +
-        "\"search\":{\"args\":[\"query\"],\"flags\":[\"--limit <n>\"],\"auth\":false}," +
+        "\"rm\":{\"args\":[\"id\"],\"auth\":false},\"archive\":{\"args\":[\"id\"],\"auth\":false},\"unarchive\":{\"args\":[\"id\"],\"auth\":false}," +
+        "\"search\":{\"args\":[\"query\"],\"flags\":[\"--limit <n>\",\"--all\",\"--archived\"],\"auth\":false}," +
         "\"export\":{\"args\":[\"dir\"],\"auth\":false},\"ui\":{\"args\":[],\"flags\":[\"--port <n>\",\"--no-open\"],\"auth\":false}," +
         "\"import\":{\"args\":[\"dir\"],\"auth\":false}," +
         "\"guide\":{\"args\":[],\"flags\":[\"--human\"],\"auth\":false}," +

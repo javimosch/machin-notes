@@ -9,6 +9,8 @@ func api_note_json(n) { return note_json(n) }
 func api_list(req) {
     q := query(req, "search")
     tag := query(req, "tag")
+    show_all := query(req, "all") == "1"
+    only_archived := query(req, "archived") == "1"
     ns := store_list()
     out := "["
     first := true
@@ -19,6 +21,7 @@ func api_list(req) {
         ok := true
         if q != "" && note_matches(n, q) == false { ok = false }
         if tag != "" && contains(n.tags, tag) == false { ok = false }
+        if archive_visible(n, show_all, only_archived) == false { ok = false }
         if ok {
             if first == false { out = out + "," }
             first = false

@@ -30,13 +30,35 @@ func parse_flags(a, start) (positional, body, tags, title, tag, query_id, limit,
     return positional, body, tags, title, tag, query_id, limit, use_stdin, body_only, text_mode
 }
 
+// has_flag scans raw argv for a boolean flag — parse_flags has a fixed
+// return shape shared by every command, so boolean filters that concern
+// only list/search are looked up directly instead.
+func has_flag(a, x) {
+    i := 2
+    while i < len(a) {
+        if a[i] == x { return true }
+        i = i + 1
+    }
+    return false
+}
+
+// archive_visible decides whether n passes the archived-note filter:
+// hidden by default, everything with --all, only archived with --archived.
+func archive_visible(n, show_all, only_archived) {
+    if only_archived { return is_archived(n) }
+    if show_all { return true }
+    return is_archived(n) == false
+}
+
 func cmd_list(a) {
     positional, _, _, _, tag, _, limit, _, _, text_mode := parse_flags(a, 2)
     ns := store_list()
+    show_all := has_flag(a, "--all")
+    only_archived := has_flag(a, "--archived")
     out := []Note{}
     i := 0
     while i < len(ns) {
-        if tag == "" || contains(ns[i].tags, tag) {
+        if (tag == "" || contains(ns[i].tags, tag)) && archive_visible(ns[i], show_all, only_archived) {
             out = append(out, ns[i])
             if limit > 0 && len(out) >= limit { break }
         }
@@ -128,16 +150,44 @@ func cmd_rm(a) {
     exit(0)
 }
 
+func cmd_archive(a) {
+    positional, _, _, _, _, _, _, _, _, _ := parse_flags(a, 2)
+    n := load_note_or_die(positional)
+    ng := tags_with_archive(n.tags)
+    if ng == n.tags {
+        println("{\"ok\":true,\"version\":" + json(VERSION) + ",\"command\":\"archive\",\"id\":" + json(n.id) + ",\"already\":true}")
+        exit(0)
+    }
+    store_update(n.id, n.title, n.body, ng)
+    println("{\"ok\":true,\"version\":" + json(VERSION) + ",\"command\":\"archive\",\"id\":" + json(n.id) + ",\"already\":false}")
+    exit(0)
+}
+
+func cmd_unarchive(a) {
+    positional, _, _, _, _, _, _, _, _, _ := parse_flags(a, 2)
+    n := load_note_or_die(positional)
+    ng := tags_without_archive(n.tags)
+    if ng == n.tags {
+        println("{\"ok\":true,\"version\":" + json(VERSION) + ",\"command\":\"unarchive\",\"id\":" + json(n.id) + ",\"already\":true}")
+        exit(0)
+    }
+    store_update(n.id, n.title, n.body, ng)
+    println("{\"ok\":true,\"version\":" + json(VERSION) + ",\"command\":\"unarchive\",\"id\":" + json(n.id) + ",\"already\":false}")
+    exit(0)
+}
+
 func cmd_search(a) {
     positional, _, _, _, _, _, limit, _, _, text_mode := parse_flags(a, 2)
     if positional == "" {
         emit_error(82, "validation_error", "search needs a query", false, "[\"machin-notes search <query>\"]")
     }
     ns := store_list()
+    show_all := has_flag(a, "--all")
+    only_archived := has_flag(a, "--archived")
     out := []Note{}
     i := 0
     while i < len(ns) {
-        if note_matches(ns[i], positional) {
+        if note_matches(ns[i], positional) && archive_visible(ns[i], show_all, only_archived) {
             out = append(out, ns[i])
             if limit > 0 && len(out) >= limit { break }
         }
@@ -256,6 +306,8 @@ func print_help() {
     println("  machin-notes set <id> [--title t] [--body s|--stdin] [--tags a,b]")
     println("  machin-notes append <id> [--body s|--stdin]")
     println("  machin-notes rm <id>")
+    println("  machin-notes archive <id> | unarchive <id>   — archived notes hide from list/search")
+    println("                                 (--all includes them, --archived shows only them)")
     println("  machin-notes search <query> [--limit n]")
     println("  machin-notes export <dir> | import <dir>")
     println("  machin-notes ui [--port N] [--no-open]   — local web UI in your browser")
@@ -292,6 +344,8 @@ func main() {
     if cmd == "set" { cmd_set(a) }
     if cmd == "append" { cmd_append(a) }
     if cmd == "rm" { cmd_rm(a) }
+    if cmd == "archive" { cmd_archive(a) }
+    if cmd == "unarchive" { cmd_unarchive(a) }
     if cmd == "search" { cmd_search(a) }
     if cmd == "export" { cmd_export(a) }
     if cmd == "ui" { cmd_ui(a) }
