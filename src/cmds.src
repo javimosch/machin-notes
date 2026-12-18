@@ -271,7 +271,11 @@ func print_help() {
 
 func main() {
     a := args()
-    if len(a) < 2 { print_help() }
+    // bare invocation opens the web UI — that is what "opening the app"
+    // means for notes (suite `run` executes the binary with no args).
+    // The CLI contract is unchanged: verbs behave as before, help is
+    // `machin-notes help`.
+    if len(a) < 2 { cmd_ui(a) }
     cmd := a[1]
     if cmd == "help" || cmd == "--help" || cmd == "-h" { print_help() }
     if cmd == "guide" { cmd_guide(a) }
