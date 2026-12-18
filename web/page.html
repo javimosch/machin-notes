@@ -283,6 +283,7 @@ $("title").oninput = markDirty;
 $("tags").oninput = markDirty;
 document.addEventListener("keydown", e => {
   if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); save(); }
+  if ((e.ctrlKey || e.metaKey) && e.key === "f") { e.preventDefault(); $("search").focus(); $("search").select(); }
 });
 window.addEventListener("beforeunload", e => { if (dirty) e.preventDefault(); });
 
