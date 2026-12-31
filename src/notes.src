@@ -3,7 +3,7 @@
 // computer (local bkn, or SQLite fallback), markdown bodies, everything
 // scriptable. See `machin-notes guide`.
 
-var VERSION = "0.3.0"
+var VERSION = "0.3.1"
 
 // --- output helpers --------------------------------------------------------
 
